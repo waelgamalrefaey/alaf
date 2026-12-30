@@ -1,4 +1,4 @@
-const V='alaf-2.0-6b2dcd',SHELL=['./','index.html','manifest.webmanifest','icon-192.png','icon-512.png'];
+const V='alaf-2.0.1-b33a52',SHELL=['./','index.html','manifest.webmanifest','icon-192.png','icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(V).then(c=>c.addAll(SHELL))));
 self.addEventListener('message',e=>{if(e.data==='skip')self.skipWaiting()});
 /* التحديث لا يلمس IndexedDB: العمليات المنتظرة تفضل */

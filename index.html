@@ -41,6 +41,8 @@ var CORE=(function(){
    var keys=new Set(Object.keys(a||{}).concat(Object.keys(b||{})));
    keys.forEach(function(x){diff(a?a[x]:undefined,b?b[x]:undefined,k.concat([x]),full,out)});return out}
   var aa=a===undefined?[]:a, bb=b===undefined?[]:b;
+  /* ترتيب القوائم مهم: لو اتغير نحفظ القائمة كلها */
+  if(k.length===1&&k[0]==='groups'&&Array.isArray(a)&&Array.isArray(b)){out.push({k:k,o:cp(a),v:cp(b)});return out}
   if(keyed(aa)&&keyed(bb)&&(aa.length||bb.length)){
    var prev=null;
    for(i=0;i<bb.length;i++){var id=key(bb[i]),j=find(aa,id);
@@ -102,7 +104,7 @@ if(typeof module!=='undefined')module.exports=CORE;
 </script><script>/* طبقة العمل بدون إنترنت + المزامنة + مركز النظام */
 window.LOCAL=true;
 (()=>{
-const APPV='2.0-6b2dcd';
+const APPV='2.0.1-b33a52';
 let CFG=null,base={},pending=[],view={},subs=[],S={auto:true,every:20,calm:false},meta={undo:[],redo:[],last:'',error:'',failed:0,conflicts:0,od:'',odErr:''},syncing=false,lastGroup=0,odDir=null,waiting=null,chain=Promise.resolve();
 const $1=(s,e=document)=>e.querySelector(s);
 const el=h=>{const t=document.createElement('template');t.innerHTML=h.trim();return t.content.firstElementChild};
@@ -422,16 +424,16 @@ async function day(el){const d=curDate||today();curDate=d;const D=await api('day
  el.innerHTML=`${head('يومية '+d)}<div class="bar"><button id="prev">السابق</button><input type="date" id="d" value="${d}"><button id="next">التالي</button>
  <span>${new Date(d+'T12:00').toLocaleDateString('ar-EG',{weekday:'long'})}</span><span class="warn">${esc(D.note)}</span><span style="flex:1"></span>
  ${canEdit()?'<button id="add">+ سطر</button><button id="save" class="p">حفظ (Ctrl+S)</button>':''}<button id="xl">Excel</button></div>
- <div class="box daybox"><table><thead><tr><th>م</th><th>اسم العميل</th><th>إجمالى الكمية</th>${items.map(i=>`<th>${esc(i.name)}</th>`).join('')}<th>المبلغ</th><th class="noprint"></th></tr>
- <tr><th></th><th>سعر اليوم</th><th></th>${items.map(i=>`<th data-l="${esc(i.name)}"><input class="n" ${ro} inputmode="decimal" data-p="${i.id}" value="${price[i.id]??''}" style="width:64px;text-align:center;padding:4px 2px"></th>`).join('')}<th></th><th class="noprint"></th></tr></thead><tbody></tbody><tfoot></tfoot></table></div>`;
+ <div class="box daybox"><table><thead><tr><th>م</th><th>اسم العميل</th>${items.map(i=>`<th>${esc(i.name)}</th>`).join('')}<th>إجمالى الكمية</th><th>المبلغ</th><th class="noprint"></th></tr>
+ <tr><th></th><th>سعر اليوم</th>${items.map(i=>`<th data-l="${esc(i.name)}"><input class="n" ${ro} inputmode="decimal" data-p="${i.id}" value="${price[i.id]??''}" style="width:64px;text-align:center;padding:4px 2px"></th>`).join('')}<th></th><th></th><th class="noprint"></th></tr></thead><tbody></tbody><tfoot></tfoot></table></div>`;
  const tb=$('tbody',el);
  function addRow(l={q:{}}){const tr=document.createElement('tr');tr.line=l;
-  tr.innerHTML=`<td></td><td><input class="name" list="cust" ${ro} value="${esc(l.customer||'')}"></td><td class="tq"></td>${items.map(i=>`<td data-l="${esc(i.name)}"><input class="n" ${ro} inputmode="decimal" data-i="${i.id}" value="${l.q[i.id]?.qty??''}"></td>`).join('')}<td class="tm"></td><td class="noprint"><button class="inv" title="نسخ الفاتورة">فاتورة</button> ${canEdit()?'<button class="d">حذف</button>':''}</td>`;
+  tr.innerHTML=`<td></td><td><input class="name" list="cust" ${ro} value="${esc(l.customer||'')}"></td>${items.map(i=>`<td data-l="${esc(i.name)}"><input class="n" ${ro} inputmode="decimal" data-i="${i.id}" value="${l.q[i.id]?.qty??''}"></td>`).join('')}<td class="tq"></td><td class="tm"></td><td class="noprint"><button class="inv" title="نسخ الفاتورة">فاتورة</button> ${canEdit()?'<button class="d">حذف</button>':''}</td>`;
   tb.append(tr);$('.inv',tr).onclick=()=>copyInvoice(tr);const x=$('button.d',tr);if(x)x.onclick=async()=>{if(await ask('حذف السطر؟ (يتأكد بعد الحفظ)')){tr.remove();dirty=true;calc()}}}
  const priceOf=(tr,i)=>{const q=tr.line.q[i.id];return i.loose&&q?q.price:val($(`[data-p="${i.id}"]`,el).value)};
  function calc(){const sum={},T=[0,0];$$('tr',tb).forEach((tr,n)=>{let q=0,m=0;for(const i of items){const v=val($(`[data-i="${i.id}"]`,tr).value);if(v){q+=v;m+=v*priceOf(tr,i);sum[i.id]=(sum[i.id]||0)+v}}
    tr.cells[0].textContent=n+1;$('.tq',tr).textContent=fmt(q);$('.tm',tr).textContent=fmt(m);T[0]+=q;T[1]+=m});
-  $('tfoot',el).innerHTML=`<tr><td></td><td>الإجمالى</td><td>${fmt(T[0])}</td>${items.map(i=>`<td>${fmt(sum[i.id])}</td>`).join('')}<td>${fmt(T[1])}</td><td class="noprint"></td></tr>`}
+  $('tfoot',el).innerHTML=`<tr><td></td><td>الإجمالى</td>${items.map(i=>`<td>${fmt(sum[i.id])}</td>`).join('')}<td>${fmt(T[0])}</td><td>${fmt(T[1])}</td><td class="noprint"></td></tr>`}
  function copyInvoice(tr){const rows=items.map(i=>[i.name,i.descr||'',val($(`[data-i="${i.id}"]`,tr).value),priceOf(tr,i)]).filter(r=>r[2]);
   if(!rows.length)return msg('لا توجد كميات',1);const t=rows.map(r=>r.join('\t')).join('\r\n');
   const x=document.createElement('textarea');x.value=t;document.body.append(x);x.select();let done=false;try{done=document.execCommand('copy')}catch(e){}x.remove();done?msg('تم نسخ الفاتورة، الصقها فى دفترة'):msg('تعذر النسخ',1)}
@@ -442,7 +444,7 @@ async function day(el){const d=curDate||today();curDate=d;const D=await api('day
  const go=async x=>{if(dirty&&!await ask('فيه تعديلات لم تحفظ. تسيبها؟')){$('#d').value=d;return}dirty=false;curDate=x;show('day')};
  const step=n=>{const x=new Date(d+'T12:00');do x.setDate(x.getDate()+n);while(x.getDay()==5);go(iso(x))};
  $('#d').onchange=e=>e.target.value&&go(e.target.value);$('#prev').onclick=()=>step(-1);$('#next').onclick=()=>step(1);
- $('#xl').onclick=()=>exportRows('يومية '+d,[['اسم العميل',...items.map(i=>i.name),'المبلغ'],...$$('tr',tb).filter(t=>$('.name',t).value.trim()).map(t=>[$('.name',t).value,...items.map(i=>val($(`[data-i="${i.id}"]`,t).value)||''),val($('.tm',t).textContent)])]);
+ $('#xl').onclick=()=>exportRows('يومية '+d,[['اسم العميل',...items.map(i=>i.name),'إجمالى الكمية','المبلغ'],...$$('tr',tb).filter(t=>$('.name',t).value.trim()).map(t=>[$('.name',t).value,...items.map(i=>val($(`[data-i="${i.id}"]`,t).value)||''),val($('.tq',t).textContent),val($('.tm',t).textContent)])]);
  if(!canEdit())return;
  $('#add').onclick=()=>{addRow();calc()};
  $('#save').onclick=async()=>{const lines=$$('tr',tb).map(tr=>({id:tr.line.id,customer:$('.name',tr).value,q:Object.fromEntries($$('[data-i]',tr).filter(i=>i.value.trim()).map(i=>[i.dataset.i,i.value]))}));
@@ -546,12 +548,12 @@ async function call(n,p){
  const out=handle(n,p);
  if(READ.includes(n))return out;
  if(n!=='clear_trial'&&n!=='import_file'){const m=lockedChange(toDocs(),old);need(!m,'شهر '+m+' مقفول. افتحه من تبويب إقفال الشهر لو محتاج تعدل.')}
- document.body.classList.add('busy');
  try{const after=toDocs();
   /* الأيام الأول، وبعدها القوائم */
   const keys=[...new Set([...Object.keys(after),...Object.keys(REMOTE)])].sort((a,b)=>(a.startsWith('app/')-b.startsWith('app/')));
   for(const k of keys){
    if(after[k]&&old[k]===stable(after[k]))continue;
+   document.body.classList.add('busy');
    if(after[k]){const data=clone(after[k]);await STORE.doc(k).set(data);REMOTE[k]=data}
    else{await STORE.doc(k).delete();delete REMOTE[k]}
   }
@@ -1316,6 +1318,7 @@ function applyUI(){const s=M.settings,r=document.documentElement,font=fontOK(s.f
  v('--c',/^#[0-9a-f]{6}$/i.test(s.color)?s.color:'#14684e');v('--f',famCss(font));v('--fs',UI.fs+'px');v('--ts',UI.title+'px');v('--ico',UI.ico+'px');v('--ctrl',UI.ctrl+'px');v('--pad',UI.pad+'px');v('--rad',UI.radius+'px');v('--navw',UI.navw+'px');v('--tfs',(UI.tfs||UI.fs)+'px');
  r.dataset.mode=UI.mode;r.dataset.nav=UI.nav}
 async function loadUI(){const d=await api('ui');UI=uiClean(d.ui);UFONTS=d.fonts.filter(f=>/^[A-Za-z0-9+/=]+$/.test(f.data)&&/^\d+$/.test(f.id));
+ if(M)applyUI();
  const sig=UFONTS.map(f=>f.id).join();if(sig!==fontSig){fontSig=sig;let st=$('#uifonts');if(!st){st=document.createElement('style');st.id='uifonts';document.head.append(st);const l=document.createElement('link');l.rel='stylesheet';l.href=GF_URL;document.head.append(l)}
   st.textContent=DIGIT_FACE+UFONTS.map(f=>`@font-face{font-family:'u_${f.id}';src:url(data:font/${f.fmt==='truetype'?'ttf':f.fmt==='opentype'?'otf':f.fmt};base64,${f.data}) format('${f.fmt}')}`).join('')}}
 
