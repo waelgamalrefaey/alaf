@@ -20,8 +20,21 @@
 html.calm *,html.calm *:before,html.calm *:after{animation:none!important;transition:none!important}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media print{#gbar,#upd,.gdlg,.pcw{display:none!important}}
-body{padding-bottom:52px}
-@media(max-width:700px){#gbar{left:0;right:0;bottom:0;max-width:none;flex-wrap:nowrap;overflow-x:auto;background:#fff;padding:5px;border-top:1px solid #c9d0cd}#gbar button{white-space:nowrap;font-size:12px}}
+/* الشريط فوق: جوه شريط العنوان */
+.top{flex-wrap:wrap}
+.top #gbar{position:static;max-width:none;margin-inline-start:auto;margin-inline-end:8px}
+.top #gbar button{height:auto;min-height:0;margin:0;width:auto}
+@media(max-width:1000px){.top #gbar{order:9;width:100%;margin:4px 0 0;flex-wrap:nowrap;overflow-x:auto}.top #gbar button{white-space:nowrap;font-size:12px;padding:4px 8px}}
+/* خانات التاريخ: أوضح، وتتماشى مع الوضع الداكن */
+input[type=date],input[type=month]{font-size:max(15px,var(--fs,15px))!important;font-weight:700!important;color:#0f172a;cursor:pointer;color-scheme:light}
+html[data-mode=dark] input[type=date],html[data-mode=dark] input[type=month]{color:#f8fafc;color-scheme:dark}
+input[type=date]::-webkit-calendar-picker-indicator,input[type=month]::-webkit-calendar-picker-indicator{cursor:pointer;opacity:1;transform:scale(1.15)}
+.cpy{font:inherit;font-size:12px;margin:4px 0;padding:2px 10px;min-height:0;height:auto;width:auto}
+.gdlg.paste>div{width:min(1000px,96vw)}.gdlg.paste textarea{font:inherit;width:100%;box-sizing:border-box}.gdlg.paste input{width:100%;min-width:80px}.gdlg.paste tr.dupr input{background:#fef08a;color:#000}
+
+.gdlg.paste[hidden]{display:none}.gdlg.paste tr.near input{background:#fed7aa;color:#000}
+.gdlg .wp input{width:18px;height:18px}
+@media print{.cpy,#wipebtn{display:none!important}}
 </style><script>/* محرك الفرق والدمج - نفس الملف على الجهاز وعلى السيرفر */
 var CORE=(function(){
  var obj=function(v){return v!==null&&typeof v==='object'&&!Array.isArray(v)};
@@ -99,12 +112,50 @@ var CORE=(function(){
   if(path==='app/config'){var s={};(doc.customers||[]).forEach(function(c){var n=String(c.name).trim();if(s[n])notes.push('عميل مكرر: '+n);s[n]=1})}
   if(path==='app/audit'&&doc.entries){doc.entries.sort(function(a,b){return String(b.at).localeCompare(String(a.at))});doc.entries.length=Math.min(doc.entries.length,30)}
   return notes}
- return {key:key,diff:diffDoc,apply:apply,tidy:tidy,st:st,cp:cp}})();
+ /* ===== أقسام مسح البيانات ===== */
+ var TX={raw:'الخامات',add:'الإضافات',exp:'المصروفات',cash:'النقدية',prod:'الإنتاج'};
+ var has=function(p,x){return p.indexOf(x)===0};
+ var len=function(v){return Array.isArray(v)?v.length:v&&typeof v==='object'?Object.keys(v).length:0};
+ var SEC={
+  sales:{t:'المبيعات (اليومية والسايب)',af:'رصيد العلف، كشوف العملاء، المسحوبات، دفترة، الإجماليات',f:[[/^days\//,['lines']],[/^app\/extra$/,['prev'],1]]},
+  customers:{t:'العملاء',af:'لازم تتمسح المبيعات معاهم',need:['sales'],f:[[/^app\/config$/,['customers']],[/^app\/extra$/,['codes','nicks'],1]]},
+  products:{t:'المنتجات',af:'لازم المبيعات والأسعار والتركيبات والإنتاج والخطة معاها',need:['sales','prices','recipes','prod','plan'],f:[[/^app\/config$/,['items']]]},
+  prices:{t:'الأسعار',af:'حساب اليوميات الجديدة',f:[[/^app\/prices$/,['prices']]]},
+  recipes:{t:'التركيبات',af:'استهلاك الخامات',f:[[/^app\/recipes$/,['recipes']]]},
+  open:{t:'أرصدة أول المدة',af:'كل أرصدة المخزون',f:[[/^app\/recipes$/,['open']]]},
+  raw:{t:TX.raw,af:'رصيد الخامات',f:[[/^txn\/raw-/,['rows']]]},
+  add:{t:TX.add,af:'رصيد الإضافات',f:[[/^txn\/add-/,['rows']]]},
+  exp:{t:TX.exp,af:'التكلفة والتقارير',f:[[/^txn\/exp-/,['rows']]]},
+  cash:{t:TX.cash,af:'تقارير الحسابات',f:[[/^txn\/cash-/,['rows']]]},
+  prod:{t:TX.prod,af:'رصيد العلف والخامات',f:[[/^txn\/prod-/,['rows']]]},
+  plan:{t:'خطة الإنتاج واللوطات',af:'شاشة الخطة',f:[[/^app\/plan-/,['lots','free']]]},
+  diesel:{t:'السولار',af:'تقرير السولار',f:[[/^app\/extra$/,['diesel']]]},
+  costs:{t:'أسعار التكلفة',af:'التكلفة والربح',f:[[/^app\/extra$/,['costs']]]},
+  pay:{t:'المرتبات والموظفين',af:'شاشة المرتبات',f:[[/^app\/pay/,null]]},
+  closes:{t:'إقفالات الشهور وقفلها',af:'الأرصدة المرحلة',f:[[/^app\/recipes$/,['closes']],[/^app\/extra$/,['locks']]]},
+  audit:{t:'سجل التعديلات',af:'المتابعة فقط',f:[[/^app\/audit$/,['entries']]]}};
+ function count(id,docs){var n=0;for(var p in docs)SEC[id].f.forEach(function(r){if(!r[0].test(p)||r[2])return;var d=docs[p];
+   if(!r[1]){for(var k in d){var v=d[k];n+=Array.isArray(v)?v.length:v&&v.emps?v.emps.length:len(v)}return}
+   r[1].forEach(function(k){var v=d[k];if(v===undefined)return;
+    if(k==='lines'||k==='rows')n+=v.filter(function(x){return !x.deleted}).length;
+    else if(k==='open')n+=len(v.feed)+len(v.mat);
+    else if(k==='diesel')for(var m in v)v[m].forEach(function(g){n+=len(g.rows)});
+    else if(k==='costs')n+=len(v.price)+len(v.extra);
+    else n+=len(v)})});return n}
+ function wipe(path,d,ids){var ch=false;ids.forEach(function(id){SEC[id].f.forEach(function(r){if(!r[0].test(path))return;
+   if(!r[1]){for(var k in d){delete d[k];ch=true}return}
+   r[1].forEach(function(k){if(d[k]===undefined)return;var before=st(d[k]);
+    if(k==='open')d[k]={date:d[k].date,feed:{},mat:{}};
+    else if(k==='prev'||k==='costs')delete d[k];
+    else d[k]=Array.isArray(d[k])?[]:{};
+    if(st(d[k])!==before)ch=true})})});return ch}
+ function hit(id,op){return id!=='audit'&&SEC[id].f.some(function(r){return r[0].test(op.path)&&(!r[1]||r[1].indexOf(op.k[0])>=0)})}
+ return {SEC:SEC,count:count,wipe:wipe,hit:hit,key:key,diff:diffDoc,apply:apply,tidy:tidy,st:st,cp:cp}})();
 if(typeof module!=='undefined')module.exports=CORE;
 </script><script>/* طبقة العمل بدون إنترنت + المزامنة + مركز النظام */
 window.LOCAL=true;
 (()=>{
-const APPV='2.0.2-298fa4';
+const APPV='2.1-217f9f';
 let CFG=null,base={},pending=[],view={},subs=[],S={auto:true,every:20,calm:false},meta={undo:[],redo:[],last:'',error:'',failed:0,conflicts:0,od:'',odErr:''},syncing=false,lastGroup=0,odDir=null,waiting=null,chain=Promise.resolve();
 const $1=(s,e=document)=>e.querySelector(s);
 const el=h=>{const t=document.createElement('template');t.innerHTML=h.trim();return t.content.firstElementChild};
@@ -125,7 +176,7 @@ async function local(path,data){
  const ops=CORE.diff(path,view[path],data);if(!ops.length)return;
  if(!navigator.onLine){const lk=o=>o.path==='app/recipes'||o.path==='app/extra'&&o.k[0]==='locks';if(ops.some(lk))throw {code:'قفل الشهر وتعديل التركيبات محتاجين إنترنت'}}
  const t=Date.now(),group=t-lastGroup<500&&meta.undo.length?meta.undo[meta.undo.length-1].g:uid();lastGroup=t;
- ops.forEach(o=>{o.id=uid();o.at=stampNow().slice(0,19)});
+ ops.forEach(o=>{o.id=uid();o.at=stampNow().slice(0,19);o.ep=meta.ep||0});
  const next=pending.concat(ops),und=ops.filter(o=>o.path!=='app/audit');let undo=meta.undo;
  if(und.length){const g=undo.length&&undo[undo.length-1].g===group?undo[undo.length-1]:null;undo=g?undo.slice(0,-1).concat({g:group,ops:g.ops.concat(und)}):undo.concat({g:group,ops:und}).slice(-30)}
  const m={...meta,undo,redo:und.length?[]:meta.redo};
@@ -133,7 +184,7 @@ async function local(path,data){
  pending=next;meta=m;rebuild();bar();later()}
 /* تراجع/إعادة: عملية عكسية، ولا تمسح تعديل أحدث */
 async function undoRedo(from){const done=await inApp(async()=>{const stack=meta[from],g=stack[stack.length-1];if(!g)return msg('مفيش حاجة '+(from==='undo'?'أتراجع عنها':'أعيدها'),1);
- const inv=g.ops.slice().reverse().map(o=>{const n={path:o.path,k:o.k,id:uid(),at:stampNow().slice(0,19)};if(o.v!==undefined)n.o=o.v;if(o.o!==undefined)n.v=o.o;if(o.f)n.f=o.f;if(o.after!==undefined)n.after=o.after;return n});
+ const inv=g.ops.slice().reverse().map(o=>{const n={path:o.path,k:o.k,id:uid(),at:stampNow().slice(0,19),ep:meta.ep||0};if(o.v!==undefined)n.o=o.v;if(o.o!==undefined)n.v=o.o;if(o.f)n.f=o.f;if(o.after!==undefined)n.after=o.after;return n});
  const tmp=CORE.cp(view),bad=[];for(const o of inv)CORE.apply(tmp[o.path]||(tmp[o.path]={}),CORE.cp(o),bad);
  const m={...meta,[from]:stack.slice(0,-1)};
  if(bad.length){await put({meta:m});meta=m;return msg('البيانات دى اتعدلت بعد كده، مش هينفع أتراجع من غير ما أمسح الأحدث',1)}
@@ -157,6 +208,7 @@ async function sync(manual){
    for(const k in r.docs){nb[k]={ver:r.docs[k].ver,data:JSON.parse(r.docs[k].text)};changed=true}
    for(const k in nb)if(!r.paths.includes(k)){delete nb[k];changed=true}
    const np=pending.filter(o=>!ids.has(o.id)),m={...meta,last:r.time,error:'',conflicts:r.conflicts};
+   if((r.ep||0)!==(meta.ep||0)){m.ep=r.ep||0;m.undo=[];m.redo=[]}
    await put({base:nb,pending:np,meta:m});const before=CORE.st(view);base=nb;pending=np;meta=m;rebuild();
    if(r.role!==CFG.role){CFG.role=r.role;window.ROLE=r.role;await put({cfg:CFG})}
    if(CORE.st(view)!==before){emit();if(subs.length)setTimeout(()=>redraw(),0)}});
@@ -185,6 +237,8 @@ function bar(){if(!barEl)return;const [c,t]=state();$1('.st',barEl).className='s
 function makeBar(){barEl=el(`<div id="gbar"><button class="st" data-a="center"></button><button data-a="save">حفظ الآن</button><button data-a="undo" title="تراجع Ctrl+Z">↶</button><button data-a="redo" title="إعادة Ctrl+Y">↷</button><button data-a="find" title="بحث Ctrl+K">🔍</button><button data-a="center">مركز النظام</button><button class="new" data-a="refresh" hidden>وصلت تعديلات - تحديث</button></div>`);
  barEl.onclick=e=>{const a=e.target.dataset.a;if(a==='save'){sync(true)}if(a==='undo')undoRedo('undo');if(a==='redo')undoRedo('redo');if(a==='find')palette();if(a==='center')center('sync');if(a==='refresh'){if(typeof dirty!=='undefined')dirty=false;redraw(true)}};
  document.body.append(barEl);bar()}
+/* مكان الشريط: فى شريط العنوان، جنب زرار الطباعة */
+function place(){if(!barEl)return;const t=document.querySelector('.top');if(!t){if(!barEl.isConnected)document.body.append(barEl);return}if(barEl.parentElement===t)return;const h=t.querySelector('h1');h?h.after(barEl):t.append(barEl)}
 /* ===== البحث ===== */
 function palette(){if($1('.gdlg.find'))return;const d=el('<div class="gdlg find"><div><input placeholder="ابحث: شاشة، عميل، شركة خامات…"><div class="res"></div></div></div>'),inp=$1('input',d),res=$1('.res',d);
  const screens=[...document.querySelectorAll('[data-t]')].map(b=>({t:b.textContent.trim(),s:'شاشة',go:()=>b.click()})).filter(x=>x.t);
@@ -203,13 +257,13 @@ function decorate(){document.querySelectorAll('input[data-p]').forEach(i=>{const
  if(c&&v>0){const P=prices(),before=Object.keys(P).filter(d=>d<date&&P[d][id]>0).sort().pop(),prev=before?+P[before][id]:null;if(prev!==null)h=v===prev?'<span class="pc">● ثابت</span>':badge({cur:v,prev,d:v-prev,pct:(v-prev)/prev*100,since:date})}
  let s=i.nextElementSibling;if(!s||!s.classList.contains('pcw')){if(!h)return;s=el('<span class="pcw"></span>');i.after(s)}if(s.innerHTML!==h)s.innerHTML=h})}
 /* ===== مركز النظام ===== */
-const TABS={sync:'المزامنة',conf:'التعارضات',dev:'الأجهزة',users:'المستخدمين',bk:'النسخ الاحتياطية',price:'تغير الأسعار',health:'صحة النظام'};
+const TABS={sync:'المزامنة',conf:'التعارضات',wipe:'إدارة البيانات',dev:'الأجهزة',users:'المستخدمين',bk:'النسخ الاحتياطية',price:'تغير الأسعار',health:'صحة النظام'};
 const PATHN=p=>p.startsWith('days/')?'يومية '+p.slice(5):p.startsWith('txn/')?({add:'إضافات',cash:'نقدية',exp:'مصروفات',prod:'إنتاج',raw:'خامات'}[p.slice(4,-8)]||p)+' '+p.slice(-7):({'app/config':'العملاء والأصناف والإعدادات','app/prices':'الأسعار','app/recipes':'التركيبات','app/extra':'إعدادات إضافية'}[p]||p);
 const KIND={'same-field':'نفس الحقل اتعدل من جهازين','delete-edit':'اتمسح على جهاز واتعدل على التانى','edit-delete':'محاولة حذف سجل اتعدل','rejected':'عملية اترفضت'};
 const short=v=>v===undefined||v===null?'—':typeof v==='object'?JSON.stringify(v).slice(0,140):String(v);
 async function center(t){let d=$1('.gdlg.center');if(!d){d=el('<div class="gdlg center"><div><nav></nav><section></section></div></div>');document.body.append(d);d.onclick=e=>{if(e.target===d)d.remove()}}
  const nav=$1('nav',d),box=$1('section',d),admin=CFG.role==='admin';nav.innerHTML='';
- for(const k in TABS){if(!admin&&['conf','dev','users','health'].includes(k))continue;const b=el(`<button class="${k===t?'p':''}">${TABS[k]}</button>`);b.onclick=()=>center(k);nav.append(b)}
+ for(const k in TABS){if(!admin&&['conf','wipe','dev','users','health'].includes(k))continue;const b=el(`<button class="${k===t?'p':''}">${TABS[k]}</button>`);b.onclick=()=>center(k);nav.append(b)}
  const x=el('<button>إغلاق ✕</button>');x.onclick=()=>d.remove();nav.append(x);
  box.innerHTML='جارى التحميل…';
  const set=h=>{box.innerHTML=h};const on=(s,f)=>box.querySelectorAll(s).forEach(b=>b.onclick=async()=>{b.disabled=true;try{await f(b)}catch(e){msg(e.message==='NET'?'محتاج إنترنت':e.message,1)}b.disabled=false});
@@ -227,6 +281,7 @@ async function center(t){let d=$1('.gdlg.center');if(!d){d=el('<div class="gdlg 
     if(!await ask('هيضاف الجديد من الملف فقط. مفيش حاجة هتتمسح، ولو قيمة مختلفة عن الموجود هتفضل الموجودة. تكمل؟'))return;
     await inApp(async()=>{for(const k in j.docs){const cur=view[k],t=CORE.cp(cur||{});CORE.diff(k,cur,j.docs[k]).forEach(o=>{if(o.v!==undefined&&o.o===undefined)CORE.apply(t,o,[])});await local(k,t)}emit()});await redraw(true);msg('تم الاستيراد');sync(true)}catch(e){msg('الملف مش صالح',1)}}}
  if(t==='conf'){const list=await call_('conflicts');set(list.length?'':'<p>مفيش تعارضات.</p>');list.forEach(c=>{const o=c.op||{},row=el(`<div class="cf"><b>${esc(KIND[c.kind]||c.kind)}</b> · ${esc(PATHN(c.path))}<br><small>${esc(c.device)} · ${esc(c.user)} · ${esc(c.time)} · الحقل: ${esc((o.k||[]).map(s=>Array.isArray(s)?s[1].slice(1):s).join(' / '))}</small><br>الموجود حاليا: <code>${esc(short(c.current))}</code><br>التعديل التانى: <code>${esc(o.v===undefined?'حذف':short(o.v))}</code><br><button data-c="keep">أبقى الموجود</button> ${c.kind==='rejected'?'':'<button data-c="mine">طبّق التعديل التانى</button>'}</div>`);box.append(row);row.querySelectorAll('button').forEach(b=>b.onclick=async()=>{try{await call_('resolve',{id:c.id,choice:b.dataset.c});await sync();center('conf')}catch(e){msg(e.message,1)}})})}
+ if(t==='wipe')await wipeTab(box);
  if(t==='dev'){const list=await call_('devices');set('<table><tr><th>الجهاز</th><th>المستخدم</th><th>آخر اتصال</th><th>منتظر</th><th>فشل</th><th>تعارضات</th><th></th></tr>'+list.map(x=>`<tr><td>${esc(x.name)} (${x.no})</td><td>${esc(x.user)}</td><td>${esc(x.contact)}</td><td>${x.pending}</td><td>${x.failed}</td><td>${x.conflicts}</td><td>${x.revoked?'موقوف':x.id===CFG.dev?'الحالى':`<button data-id="${esc(x.id)}">إيقاف</button>`}</td></tr>`).join('')+'</table><p>المنتظر والفشل حسب آخر مرة الجهاز اتصل فيها.</p>');
   on('[data-id]',async b=>{if(await ask('توقف الجهاز ده؟')){await call_('revoke',{id:b.dataset.id});center('dev')}})}
  if(t==='users'){const list=await call_('users');set('<table>'+list.map(u=>`<tr><td>${esc(u.name)}</td><td>${{admin:'مدير',entry:'إدخال',view:'عرض'}[u.role]}</td><td>${u.active?'مفعل':'موقوف'}</td><td><button data-n="${esc(u.name)}">تعديل</button></td></tr>`).join('')+'</table><button class="p" id="nu">مستخدم جديد</button>');
@@ -249,6 +304,27 @@ async function center(t){let d=$1('.gdlg.center');if(!d){d=el('<div class="gdlg 
   const row=(a,b,ok)=>`<tr><td>${a}</td><td>${esc(b)}</td><td>${ok===undefined?'':ok?'✅':'⚠️'}</td></tr>`;
   set('<table>'+row('السيرفر','رد فى '+ms+' ms · إصدار '+h.server,true)+row('النسخ اليومى',h.trigger?'مفعل':'غير مفعل - شغل install',h.trigger)+row('آخر نسخة ناجحة',h.lastBackup||'لسه',!!h.lastBackup)+row('خطأ النسخ',h.backupError||'مفيش',!h.backupError)+row('عدد النسخ على Drive',h.backups)+row('حجم الجدول',h.cells.toLocaleString('en')+' من '+h.cellsLimit.toLocaleString('en')+' خلية',h.cells<h.cellsLimit*.7)+row('تعارضات مفتوحة',h.conflicts,!h.conflicts)+row('عمليات منتظرة هنا',pending.length,pending.length<50)+row('تخزين الجهاز',(est.usage/1048576||0).toFixed(1)+' MB',true)+row('حماية التخزين من المسح',persisted?'مفعلة':'المتصفح لم يمنحها',!!persisted)+row('العمل بدون إنترنت',navigator.serviceWorker?.controller?'جاهز':'يجهز بعد إعادة فتح الصفحة',!!navigator.serviceWorker?.controller)+'</table>')}
  }catch(e){box.textContent=e.message==='NET'?'الشاشة دى محتاجة إنترنت.':e.message}}
+/* ===== إدارة ومسح البيانات ===== */
+async function wipeTab(box){
+ if(!navigator.onLine){box.textContent='المسح محتاج إنترنت.';return}
+ await sync();if(pending.length){box.textContent='فيه '+pending.length+' عملية لسه ما اترفعتش. ارفعها الأول.';return}
+ const S_=CORE.SEC;
+ box.innerHTML=`<p>حدد اللى عايز تمسحه. المستخدمين والصلاحيات والمظهر والشعار وشكل التقارير بيفضلوا. قبل المسح بتتاخد نسخة احتياطية على Drive.</p>
+ <div><button id="all">تحديد الكل</button> <button id="none">إلغاء التحديد</button></div>
+ <table class="wp"><tr><th></th><th>القسم</th><th>عدد السجلات</th><th>يأثر على</th></tr>${Object.keys(S_).map(k=>`<tr><td><input type="checkbox" value="${k}" id="w_${k}"></td><td><label for="w_${k}">${S_[k].t}</label></td><td>${CORE.count(k,view).toLocaleString('en')}</td><td>${S_[k].af}</td></tr>`).join('')}</table>
+ <p id="wn" class="err"></p><button class="p" id="go">مسح المحدد…</button><div id="rep"></div>`;
+ const boxes=[...box.querySelectorAll('input[type=checkbox]')],picked=()=>boxes.filter(b=>b.checked).map(b=>b.value);
+ const deps=b=>{if(b.checked)(S_[b.value].need||[]).forEach(n=>{const x=$1('#w_'+n,box);if(!x.checked){x.checked=true;deps(x)}});else boxes.forEach(o=>{if(o.checked&&(S_[o.value].need||[]).includes(b.value)){o.checked=false;deps(o)}})};
+ boxes.forEach(b=>b.onchange=()=>{deps(b);$1('#wn',box).textContent=picked().length?'هيتمسح: '+picked().map(k=>S_[k].t).join('، ')+' · على كل الأجهزة':''});
+ $1('#all',box).onclick=()=>boxes.forEach(b=>b.checked=true);$1('#none',box).onclick=()=>boxes.forEach(b=>b.checked=false);
+ $1('#go',box).onclick=async()=>{const ids=picked();if(!ids.length)return msg('مفيش حاجة محددة',1);
+  const list=ids.map(k=>S_[k].t+' ('+CORE.count(k,view)+')').join('، ');
+  const v=await form('تأكيد نهائى',[['confirm','اكتب كلمة: مسح','text']],'هيتمسح من السيرفر ومن كل الأجهزة: '+list+'. أى جهاز عنده تعديلات قديمة على الأقسام دى هتترفض وتظهر للمراجعة.');if(!v)return;
+  if(v.confirm.trim()!=='مسح')return msg('الكلمة مش مطابقة. مفيش حاجة اتمسحت',1);
+  const btn=$1('#go',box);btn.disabled=true;btn.textContent='جارى أخذ النسخة والمسح…';
+  try{const r=await call_('wipe',{sections:ids,confirm:'مسح'});await sync();
+   $1('#rep',box).innerHTML='<h4>تقرير المسح</h4><table>'+r.result.map(x=>`<tr><td>${S_[x.id].t}</td><td>${x.count.toLocaleString('en')} سجل اتمسح</td></tr>`).join('')+'</table><p>النسخة الاحتياطية: '+esc(r.backup)+'<br>للاستعادة: النسخ الاحتياطية ← اختار الملف ده ← استعادة.</p>';btn.textContent='تم المسح'}
+  catch(e){btn.disabled=false;btn.textContent='مسح المحدد…';msg(e.message==='NET'?'تعذر الاتصال. راجع «صحة النظام» والأعداد قبل ما تعيد':/غير معروف/.test(e.message)?'السيرفر لسه قديم: حدّث كود Google الأول':e.message,1)}}}
 /* ===== نماذج ===== */
 function form(title,fields,note){return new Promise(done=>{const d=el(`<div class="gdlg top"><div><b>${esc(title)}</b>${note?'<p>'+esc(note)+'</p>':''}<form></form><span class="err"></span></div></div>`),f=$1('form',d);
  for(const [n,l,type,val,opts] of fields){f.append(el(type==='select'?`<label>${l}<select name="${n}">${opts.map(o=>`<option value="${o[0]}" ${o[0]===val?'selected':''}>${o[1]}</option>`).join('')}</select></label>`:`<label>${l}<input name="${n}" type="${type}" value="${esc(val??'')}" ${type==='checkbox'&&val?'checked':''}></label>`))}
@@ -275,7 +351,7 @@ async function start(){
  addEventListener('keydown',e=>{if(!(e.ctrlKey||e.metaKey))return;const typing=/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)||e.target.isContentEditable;
   if(e.code==='KeyK'){e.preventDefault();palette()}if(typing)return;if(e.code==='KeyZ'){e.preventDefault();undoRedo(e.shiftKey?'redo':'undo')}if(e.code==='KeyY'){e.preventDefault();undoRedo('redo')}});
  /* لو فى أكتر من تبويب مفتوح: واحد بس يشتغل */
- makeBar();new MutationObserver(()=>{clearTimeout(decorate.t);decorate.t=setTimeout(decorate,60)}).observe(document.body,{childList:true,subtree:true});addEventListener('input',e=>{if(e.target.dataset?.p)decorate()});
+ makeBar();place();new MutationObserver(()=>{place();clearTimeout(decorate.t);decorate.t=setTimeout(decorate,60)}).observe(document.body,{childList:true,subtree:true});addEventListener('input',e=>{if(e.target.dataset?.p)decorate()});
  tick();setTimeout(sync,500)}
 const db={collection:c=>({limit(){return this},onSnapshot(cb){subs.push([c,cb]);setTimeout(emit,0)}}),
  doc:path=>({set:d=>local(path,CORE.cp(d)),delete:()=>local(path,undefined)})};
@@ -284,6 +360,97 @@ function oneTab(){return new Promise(ok=>{if(!navigator.locks)return ok();naviga
 window.claude={use:async n=>{if(n!=='db')return downloads;await oneTab();await start();return db}};
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').then(reg=>{const offer=w=>{const b=el('<button id="upd">فيه إصدار جديد - اضغط للتحديث</button>');b.onclick=()=>{w.postMessage('skip');navigator.serviceWorker.addEventListener('controllerchange',()=>location.reload(),{once:true})};document.body.append(b)};
  if(reg.waiting&&navigator.serviceWorker.controller)offer(reg.waiting);reg.addEventListener('updatefound',()=>{const w=reg.installing;w.addEventListener('statechange',()=>{if(w.state==='installed'&&navigator.serviceWorker.controller)offer(w)})})}).catch(()=>{});
+})();
+</script><script>/* التاريخ، النسخ واللصق. تصميم وتطوير | وائل جمال رفاعي */
+(()=>{
+const isDate=e=>e&&e.matches&&e.matches('input[type=date],input[type=month]');
+/* التقويم يفتح بالضغط فى أى مكان فى الخانة */
+let picked=null;
+addEventListener('click',e=>{const x=e.target;if(!isDate(x)||x.disabled||x.readOnly||!x.showPicker)return;picked=x;try{x.showPicker()}catch(_){}},true);
+addEventListener('keydown',()=>picked=null,true);
+addEventListener('change',e=>{if(e.target===picked){picked=null;setTimeout(()=>e.target.blur(),0)}},true);
+
+const clean=s=>String(s).replace(/[\u200e\u200f\u202a-\u202e]/g,'').trim();
+const en=s=>s.replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace('٫','.').replace(/٬/g,',');
+/* نص Excel إلى صفوف، مع الخلايا اللى فيها سطر جديد بين علامتى تنصيص */
+function tsv(t){const rows=[];let r=[],c='',q=false;t=t.replace(/\r\n?/g,'\n');
+ for(let i=0;i<t.length;i++){const ch=t[i];if(q){if(ch==='"'){if(t[i+1]==='"'){c+='"';i++}else q=false}else c+=ch}else if(ch==='"'&&!c)q=true;else if(ch==='\t'){r.push(c);c=''}else if(ch==='\n'){r.push(c);rows.push(r);r=[];c=''}else c+=ch}
+ r.push(c);rows.push(r);return rows.filter(x=>x.some(v=>clean(v)))}
+/* تحويل القيمة: تاريخ بأى شكل من أشكالنا، وأرقام بفواصل */
+function value(s){s=clean(s);const e=en(s);let m=/(20\d\d)[\/\-.](\d{1,2})[\/\-.](\d{1,2})/.exec(e);if(m)return m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');
+ m=/^\D*?(\d{1,2})[\/\-.](\d{1,2})[\/\-.](20\d\d)\D*$/.exec(e);if(m)return m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0');
+ if(/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(e))return e.replace(/,/g,'');return /^-?\d+(\.\d+)?$/.test(e)?e:s}
+
+/* ===== لصق مباشر فى خلايا الجدول (مراجعة ثم «حفظ») ===== */
+const inputsOf=tr=>[...tr.querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=file]),select,textarea')].filter(i=>!i.disabled&&!i.readOnly);
+addEventListener('paste',e=>{const t=e.target;if(!t.closest||!t.closest('tbody,thead')||!t.matches('input,textarea'))return;
+ const text=e.clipboardData.getData('text/plain');if(!/[\t\n]/.test(text.replace(/\n$/,'')))return;
+ const rows=tsv(text),tr0=t.closest('tr'),body=tr0.parentElement,col=inputsOf(tr0).indexOf(t);if(col<0)return;e.preventDefault();
+ let tr=tr0,filled=0,bad=0;
+ for(const r of rows){if(!tr){const add=document.querySelector('#add');if(add&&body.closest('.daybox')){add.click();tr=body.lastElementChild}else{bad++;continue}}
+  const cells=inputsOf(tr);r.forEach((v,i)=>{const x=cells[col+i];if(!x){if(clean(v))bad++;return}
+   let val=value(v);if(x.tagName==='SELECT'){const o=[...x.options].find(o=>o.textContent.trim()===clean(v)||o.value===val);if(!o){if(val)bad++;return}val=o.value}
+   else if((x.inputMode==='decimal'||x.type==='number')&&val&&!/^-?\d+(\.\d+)?$/.test(val)){bad++;return}
+   x.value=val;x.dispatchEvent(new Event('input',{bubbles:true}));x.dispatchEvent(new Event('change',{bubbles:true}));filled++});
+  tr=tr.nextElementSibling}
+ msg('اتلصق '+filled+' خانة'+(bad?' · '+bad+' خانة ما اتلصقتش':'')+'. راجع واضغط حفظ',!!bad)},true);
+
+/* ===== نسخ ===== */
+const cellText=c=>{const i=c.querySelector('input:not([type=checkbox]),select,textarea');return clean(i?(i.tagName==='SELECT'?i.options[i.selectedIndex]?.text||'':i.value):c.innerText).replace(/[\t\n]+/g,' ')};
+const rowText=tr=>[...tr.cells].filter(c=>!c.classList.contains('noprint')).map(cellText);
+function copy(text,done){const fallback=()=>{const a=document.createElement('textarea');a.value=text;document.body.append(a);a.select();let ok=false;try{ok=document.execCommand('copy')}catch(_){}a.remove();msg(ok?done:'تعذر النسخ',!ok)};
+ navigator.clipboard?navigator.clipboard.writeText(text).then(()=>msg(done),fallback):fallback()}
+/* Ctrl+C على خانة من غير تحديد نص: ينسخ الصف كله */
+addEventListener('keydown',e=>{const t=e.target;if(!(e.ctrlKey||e.metaKey)||e.code!=='KeyC'||!t.closest||!t.closest('tbody tr')||t.selectionStart!==t.selectionEnd)return;
+ e.preventDefault();copy(rowText(t.closest('tr')).join('\t'),'اتنسخ الصف')},true);
+function copyTable(tb){const rows=[...tb.rows].filter(tr=>!(tr.parentElement.tagName==='THEAD'&&tr.rowIndex>0)).map(rowText).filter((r,i)=>i===0||r.slice(1).some(v=>v&&v!=='0'));copy(rows.map(r=>r.join('\t')).join('\r\n'),'اتنسخ الجدول ('+Math.max(0,rows.length-1)+' صف). الصقه فى Excel')}
+function copyButtons(){document.querySelectorAll('#app table').forEach(tb=>{const host=tb.closest('.box')||tb;if(tb.closest('.dp,.hl,[data-nodate]')||tb.rows.length<2||host.previousElementSibling?.classList.contains('cpy'))return;
+ const b=document.createElement('button');b.type='button';b.className='cpy noprint';b.textContent='نسخ الجدول';b.onclick=ev=>{ev.stopPropagation();copyTable(tb)};host.before(b)})}
+
+/* ===== لصق من Excel: معاينة ثم اعتماد بنفس فحص استيراد النموذج ===== */
+const same=s=>sameKey(value(s==null?'':s));
+/* لكل صف: id الموجود (نفس التاريخ والعميل/الشركة) وهل هو مطابق تماما بالكمية/القيمة */
+function match(kind,rows,head){const at=n=>head.indexOf(n),g=(r,n)=>at(n)<0?'':r[at(n)];const hit=(x,exact)=>x?{id:x.id,exact:exact}:null;
+ if(kind==='customers'||kind==='products'){const L=kind==='customers'?DB.customers:DB.items,n=kind==='customers'?'الاسم':'اسم المنتج';return rows.map(r=>hit(byName(L,g(r,n)),true))}
+ if(kind==='sales'){const live=DB.lines.filter(l=>!l.deleted),used=new Set(),I=DB.items.filter(i=>at(i.name)>=0);return rows.map(r=>{const c=byName(DB.customers,g(r,'العميل'));if(!c)return null;
+   const L=live.filter(l=>!used.has(l.id)&&l.customer_id===c.id&&l.date===g(r,'التاريخ'));const same_=l=>I.every(i=>(+g(r,i.name)||0)===(+l.q[i.id]?.qty||0));const e=L.find(same_),x=e||L[0];if(x)used.add(x.id);return hit(x,!!e)})}
+ if(['raw','add','exp','cash'].includes(kind)){const F=KINDS[kind].f,used=new Set(),L=DB.txn[kind].filter(r=>!r.deleted);return rows.map(r=>{const near=L.filter(o=>!used.has(o.id)&&F.slice(0,3).every(([k,l])=>same(g(r,l))===same(o[k])));
+   const e=near.find(o=>F.every(([k,l])=>at(l)<0||g(r,l)===''||same(g(r,l))===same(o[k]))),x=e||near[0];if(x)used.add(x.id);return hit(x,!!e)})}
+ return rows.map(()=>null)}
+async function pasteDialog(kind){
+ await api('meta');const K=IMPORTS[kind];const HEAD=K.template()[0].map(String),need=HEAD.filter(h=>h!=='كود');
+ const d=document.createElement('div');d.className='gdlg paste';
+ d.innerHTML=`<div><b>لصق من Excel — ${K.title}</b><p>انسخ الصفوف من Excel (يفضل بصف العناوين) والصقها هنا. من غير عناوين، الترتيب: ${need.join('، ')}</p><textarea rows="6" dir="rtl"></textarea><div class="pv"></div><p class="err"></p><div><button class="p" data-a="next">معاينة</button> <button data-a="close">إلغاء</button></div></div>`;
+ document.body.append(d);const ta=d.querySelector('textarea'),pv=d.querySelector('.pv'),err=d.querySelector('.err'),go=d.querySelector('[data-a=next]');ta.focus();
+ let cols=[],body=[];
+ function preview(){const all=tsv(ta.value);if(!all.length){err.textContent='مفيش بيانات';return}
+  const hits=all[0].map(c=>HEAD.find(h=>sameKey(h)===sameKey(clean(c)))||'');const hasHead=hits.filter(Boolean).length>=Math.min(2,need.length);
+  cols=hasHead?hits:all[0].map((_,i)=>need[i]||'');body=hasHead?all.slice(1):all;
+  if(body.length>500){err.textContent='أقصى عدد 500 صف فى المرة';return}
+  pv.innerHTML=`<p>${body.length} صف. راجع العناوين وعدل أى خانة. أصفر = مطابق لسجل موجود. برتقالى = نفس التاريخ والاسم بكمية/قيمة مختلفة.</p><label>الموجود قبل كده: <select class="dup"><option value="skip">تخطى المطابق</option><option value="update">حدّث الموجود</option>${['sales','raw','add','exp','cash'].includes(kind)?'<option value="add">ضيفه تانى</option>':''}</select></label>
+  <table><tr>${cols.map((c,i)=>`<th><select data-h="${i}"><option value="">(تجاهل)</option>${HEAD.map(h=>`<option${h===c?' selected':''}>${esc(h)}</option>`).join('')}</select></th>`).join('')}<th></th></tr>${body.map(r=>`<tr>${cols.map((_,i)=>`<td><input value="${esc(value(r[i]??''))}"></td>`).join('')}<td><button data-del>✕</button></td></tr>`).join('')}</table>`;
+  ta.hidden=true;err.textContent='';go.textContent='اعتماد';go.dataset.a='save';mark()}
+ const read=()=>{const trs=[...pv.querySelectorAll('tr')].slice(1),hs=[...pv.querySelectorAll('[data-h]')].map(s=>s.value);return {trs,head:hs.filter(Boolean),rows:trs.map(tr=>[...tr.querySelectorAll('input')].map(i=>value(i.value)).filter((_,i)=>hs[i]))}};
+ function mark(){const {trs,head,rows}=read(),m=match(kind,rows,head);trs.forEach((tr,i)=>{tr.classList.toggle('dupr',!!m[i]&&m[i].exact);tr.classList.toggle('near',!!m[i]&&!m[i].exact)})}
+ pv.onchange=mark;
+ async function save(){const {head,rows}=read(),mode=pv.querySelector('.dup').value,m=match(kind,rows,head);
+  if(new Set(head).size!==head.length)return err.textContent='فيه عنوان متكرر';
+  let H=head.slice(),R=rows.map(r=>r.slice()),skipped=0;
+  if(mode==='skip'){R=R.filter((_,i)=>!m[i]?.exact||head.includes('كود'));skipped=rows.length-R.length}
+  if(mode==='update'&&!['customers','products'].includes(kind)&&HEAD.includes('كود')&&!H.includes('كود')){H.unshift('كود');R=R.map((r,i)=>[m[i]?.id||'',...r])}
+  if(!R.length)return err.textContent='كل الصفوف موجودة قبل كده، مفيش حاجة تتضاف';
+  const data=[H,...R.map(r=>r.map(v=>/^-?\d+(\.\d+)?$/.test(v)?Number(v):v))];
+  window.IMPDUP=mode==='update'?'':'add';go.disabled=true;
+  try{let r=await api('import_sheet',{kind,rows:data});if(r.confirm){d.hidden=true;const yes=await ask(r.confirm+'. تعتمد؟');d.hidden=false;if(!yes){go.disabled=false;return}r=await api('import_sheet',{kind,rows:data,ok:true})}
+   d.remove();dirty=false;await load();await show(tab);msg('تم: '+r.added+' جديد، '+r.updated+' تعديل، '+(r.skip+skipped)+' متخطى')}
+  catch(e){d.hidden=false;go.disabled=false;err.textContent='مفيش حاجة اتحفظت: '+e.message}finally{window.IMPDUP=''}}
+ d.onclick=e=>{const a=e.target.dataset.a;if(a==='close')d.remove();if(a==='next')preview();if(a==='save')save();if(e.target.dataset.del!==undefined){e.target.closest('tr').remove();mark()}}}
+function pasteButtons(){const bar=document.querySelector('#impbar .bar');if(!bar||bar.querySelector('#imp_p'))return;const key=IMPMAP[navKey(tab)];if(!key)return;
+ const b=document.createElement('button');b.id='imp_p';b.className='p';b.textContent='لصق من Excel';b.onclick=async()=>{if(dirty&&!await ask('فيه تعديلات لم تحفظ. تسيبها؟'))return;dirty=false;pasteDialog(key).catch(e=>msg(e.message,1))};bar.append(b)}
+function wipeButton(){if(typeof tab==='undefined'||tab!=='settings'||window.ROLE!=='admin')return;const top=document.querySelector('#app .wrap .top');if(!top||document.querySelector('#wipebtn'))return;
+ const b=document.createElement('button');b.id='wipebtn';b.className='noprint';b.textContent='إدارة ومسح البيانات';b.onclick=()=>{document.querySelector('#gbar [data-a=center]:not(.st)').click();setTimeout(()=>[...document.querySelectorAll('.gdlg.center nav button')].find(x=>x.textContent==='إدارة البيانات')?.click(),50)};top.after(b)}
+let t=null;
+addEventListener('DOMContentLoaded',()=>new MutationObserver(()=>{clearTimeout(t);t=setTimeout(()=>{copyButtons();pasteButtons();wipeButton()},80)}).observe(document.body,{childList:true,subtree:true}));
 })();
 </script>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>برنامج مبيعات العلف</title><meta name="claude:search" content="برنامج مبيعات علف بواجهة عربية: يومية المبيعات حسب العملاء والأصناف، مبيعات السايب، العملاء، التقارير ولوحة التحكم. تعمل على الكمبيوتر والموبايل."><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700&family=Readex+Pro:wght@400;700&family=Tajawal:wght@400;700&display=swap" rel="stylesheet">
@@ -1507,7 +1674,7 @@ function xTable(rows,required){const h=rows.findIndex(r=>r&&required.every(q=>r.
 function byName(list,name){const k=sameKey(name);return list.find(x=>sameKey(x.name)===k)}
 function itemColumns(head,known,data){const cols=[];head.forEach(c=>{if(!c||known.some(k=>sameKey(k)===sameKey(c)))return;const i=byName(DB.items,c);if(i)cols.push([c,i]);else need(!data.some(r=>Number(digitsEn(r.get(c)))),'العمود «'+c+'» مش منتج موجود. ضيفه من شاشة المنتجات أو صلّح الاسم')});return cols}
 /* منع التكرار: السطر اللى من غير كود ومطابق لسجل موجود مايتضافش تانى */
-function dedup(existing){const n=new Map();for(const s of existing)n.set(s,(n.get(s)||0)+1);return s=>{const c=n.get(s)||0;if(c){n.set(s,c-1);return true}return false}}
+function dedup(existing){if(window.IMPDUP==='add')return ()=>false;const n=new Map();for(const s of existing)n.set(s,(n.get(s)||0)+1);return s=>{const c=n.get(s)||0;if(c){n.set(s,c-1);return true}return false}}
 function codeOf(r,list,seen){const c=xNum(r.get('كود'),r.at);if(c===null)return null;const x=list.find(y=>y.id===c);need(x,r.at+': كود غير موجود «'+c+'» (امسح خانة الكود لو سطر جديد)');need(!seen.has(c),r.at+': الكود متكرر');seen.add(c);return x}
 
 const monthOfView=()=>(curDate||today()).slice(0,7);
