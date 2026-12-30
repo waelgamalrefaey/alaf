@@ -104,7 +104,7 @@ if(typeof module!=='undefined')module.exports=CORE;
 </script><script>/* طبقة العمل بدون إنترنت + المزامنة + مركز النظام */
 window.LOCAL=true;
 (()=>{
-const APPV='2.0.1-b33a52';
+const APPV='2.0.2-298fa4';
 let CFG=null,base={},pending=[],view={},subs=[],S={auto:true,every:20,calm:false},meta={undo:[],redo:[],last:'',error:'',failed:0,conflicts:0,od:'',odErr:''},syncing=false,lastGroup=0,odDir=null,waiting=null,chain=Promise.resolve();
 const $1=(s,e=document)=>e.querySelector(s);
 const el=h=>{const t=document.createElement('template');t.innerHTML=h.trim();return t.content.firstElementChild};
@@ -1764,7 +1764,8 @@ IMPMAP.planScreen='plan';
 /* ===== المرحلة 13: شكل التاريخ لكل صفحة ولكل تقرير ===== */
 const DMON=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
 const DDAY=['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'];
-const DFMTS=['yyyy-mm-dd','dd/mm/yyyy','d/m/yyyy','dd-mm-yyyy','yyyy/mm/dd','d mmmm yyyy','dddd d mmmm yyyy','dd/mm'];
+const DARF=['اليوم: dddd: yyyy/mm/ddم','dddd yyyy/mm/ddم','dddd mm/dd','dddd d mmmm yyyyم','yyyy/mm/ddم'];
+const DFMTS=['yyyy-mm-dd',...DARF,'dd/mm/yyyy','d/m/yyyy','dd-mm-yyyy','yyyy/mm/dd','d mmmm yyyy','dddd d mmmm yyyy','dd/mm'];
 const DRE=/(?<![\d-])(20\d\d)-(0[1-9]|1[0-2])(?:-(0[1-9]|[12]\d|3[01]))?(?![\d-])/g;
 function dateText(y,m,d,c){let f=c.f||DFMTS[0];
  if(!d)f=f.includes('mmmm')?'mmmm yyyy':/^yyyy-/.test(f)?'yyyy-mm':'mm/yyyy';
@@ -1828,7 +1829,7 @@ function daysPanel(el){const c=hlCfg(),host=document.createElement('section');ho
 
 /* لوحة التاريخ داخل «إعدادات المظهر» */
 function datePanel(el){const D=clone((UI&&UI.dates)||{}),S={all:D.all||{},per:D.per||{}},host=document.createElement('section');host.className='panel ui-wide dp';host.dataset.nodate=1;
- const sample=c=>dateText('2026','12','29',c||{});
+ const sample=c=>dateText('2026','12','30',c&&DARF.includes(c.f)?{f:c.f,d:'ar'}:c||{});
  const pick=(cur,inherit,attr)=>{const custom=cur&&!DFMTS.includes(cur.f);return `<select ${attr} data-df>${inherit?`<option value="">${inherit}</option>`:''}${DFMTS.map(f=>`<option value="${f}"${cur&&cur.f===f?' selected':''}>${sample({f})}</option>`).join('')}<option value="*"${custom?' selected':''}>شكل من عندى…</option></select>${custom?`<input ${attr} data-dc value="${esc(cur.f)}" style="width:150px" dir="ltr">`:''}${cur?`<select ${attr} data-dd><option value="">أرقام زى البرنامج</option><option value="ar"${cur.d==='ar'?' selected':''}>أرقام عربى ١٢٣</option></select> <bdi class="ds">${esc(sample(cur))}</bdi>`:''}`};
  function draw(){const names=Object.entries(TABS).filter(([k])=>!['uiScreen','guideScreen'].includes(k));
   host.innerHTML=`<h3>شكل التاريخ</h3><div class="bar">لكل البرنامج ${pick(S.all.f?S.all:{f:DFMTS[0],d:S.all.d},'','data-k="*"')}</div>
@@ -1839,7 +1840,7 @@ function datePanel(el){const D=clone((UI&&UI.dates)||{}),S={all:D.all||{},per:D.
  host.addEventListener('change',e=>{e.stopPropagation();const t=e.target,k=t.dataset.k,w=t.dataset.w;if(!k)return;
   const get=()=>k==='*'?S.all:(S.per[k]||{})[w],set=v=>{if(k==='*')S.all=v||{};else{const o=S.per[k]||(S.per[k]={});if(v)o[w]=v;else delete o[w]}};
   const cur=get()||{f:DFMTS[0],d:''};
-  if(t.hasAttribute('data-df'))set(t.value===''?null:{f:t.value==='*'?'d / m / yyyy':t.value,d:cur.d||''});
+  if(t.hasAttribute('data-df'))set(t.value===''?null:{f:t.value==='*'?'d / m / yyyy':t.value,d:DARF.includes(t.value)?'ar':cur.d||''});
   else if(t.hasAttribute('data-dc'))set({f:t.value.trim()||DFMTS[0],d:cur.d||''});else set({f:cur.f||DFMTS[0],d:t.value});
   draw()});
  host.addEventListener('click',async e=>{if(e.target.dataset.a!=='dsave')return;e.stopPropagation();await api('save_dates',S);await loadUI();msg('تم حفظ شكل التاريخ');dirty=false;show('uiScreen')});
