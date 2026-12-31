@@ -37,6 +37,8 @@ input[type=date]::-webkit-calendar-picker-indicator,input[type=month]::-webkit-c
 @media print{.cpy,#wipebtn{display:none!important}}
 .wrap:has(.rs) #prn{display:none}.pvw{overflow:auto;background:#8884;padding:8px;border-radius:8px}.pvw .sheet{padding:3mm;box-shadow:0 2px 10px #0003}
 .rs .stp{border:1px solid #9aa8a4;border-radius:8px;padding:8px;margin:6px 0;max-height:46vh;overflow:auto}.rs fieldset{border:0;padding:0;margin:0}.rs summary{cursor:pointer;font-weight:700;padding:6px}.rs .ed td{padding:2px}.rs .ed input[type=number]{width:80px}
+
+.pvw .sheet{padding:0;box-shadow:none;background:none}.pvw .sheet .pg{margin:0 0 6mm;box-shadow:0 2px 10px #0004}.pvb{margin:4px 0;gap:12px}.rs .ed .biu{display:inline-flex;gap:2px;margin:0 3px;align-items:center}.rs .ed .clr{display:inline-flex;gap:2px;align-items:center;white-space:nowrap}.rs .ed input[type=color]{width:34px;padding:0}.rs .ed input[type=number]{width:70px}
 </style><script>/* محرك الفرق والدمج - نفس الملف على الجهاز وعلى السيرفر */
 var CORE=(function(){
  var obj=function(v){return v!==null&&typeof v==='object'&&!Array.isArray(v)};
@@ -158,7 +160,7 @@ if(typeof module!=='undefined')module.exports=CORE;
 </script><script>/* طبقة العمل بدون إنترنت + المزامنة + مركز النظام */
 window.LOCAL=true;
 (()=>{
-const APPV='2.3-b1160f';
+const APPV='2.4-34066d';
 let CFG=null,base={},pending=[],view={},subs=[],S={auto:true,every:20,calm:false},meta={undo:[],redo:[],last:'',error:'',failed:0,conflicts:0,od:'',odErr:''},syncing=false,lastGroup=0,odDir=null,waiting=null,chain=Promise.resolve();
 const $1=(s,e=document)=>e.querySelector(s);
 const el=h=>{const t=document.createElement('template');t.innerHTML=h.trim();return t.content.firstElementChild};
@@ -468,7 +470,120 @@ function wipeButton(){if(typeof tab==='undefined'||tab!=='settings'||window.ROLE
 let t=null;
 addEventListener('DOMContentLoaded',()=>new MutationObserver(()=>{clearTimeout(t);t=setTimeout(()=>{copyButtons();pasteButtons();wipeButton()},80)}).observe(document.body,{childList:true,subtree:true}));
 })();
-</script><script>/* المخزنين والتسويات والإقفال السنوى وتقارير الحركة واستوديو التصميم. تصميم وتطوير | وائل جمال رفاعي */
+</script><script>/* محرك التقارير الموحد: ورق وصفحات ورأس وتذييل وطباعة وExcel. القالب شكل فقط ومالوش دعوة بالأرقام.
+   تصميم وتطوير | وائل جمال رفاعي */
+const PAPERS={A4:['A4',210,297],A3:['A3',297,420],A5:['A5',148,210],B4:['B4',250,353],B5:['B5',176,250],Letter:['Letter',215.9,279.4],Legal:['Legal',215.9,355.6],custom:['مقاس مخصص',210,297]};
+const XLPAPER={A4:9,A3:8,A5:11,B4:12,B5:13,Letter:1,Legal:5};
+const MARGINS={narrow:['ضيق (5 مم)',5],normal:['عادى (10 مم)',10],wide:['واسع (20 مم)',20]};
+const POS=[['','مخفى'],['hr','الرأس - يمين'],['hc','الرأس - وسط'],['hl','الرأس - شمال'],['fr','التذييل - يمين'],['fc','التذييل - وسط'],['fl','التذييل - شمال'],['end','بعد الجداول (آخر صفحة)']];
+const EL_=(id,label,pos,more)=>({id,label,pos,size:0,color:'',b:true,i:false,u:false,...more});
+const PART_=(id,label)=>({id,label,font:'',size:0,color:'',bg:'',b:id!=='td',i:false,u:false});
+const PARTS=()=>[PART_('cap','عناوين الجداول'),PART_('th','رؤوس الأعمدة'),PART_('td','الخلايا'),PART_('lb','عمود البيان'),PART_('tt','صفوف الإجمالى'),PART_('gr','صفوف المجموعات')];
+const ELS=()=>[EL_('factory','اسم المصنع / سطور الشركة','hr'),EL_('title','عنوان التقرير','hc'),EL_('period','تاريخ / فترة التقرير','hc'),EL_('logo','الشعار','hl'),EL_('pdate','تاريخ الطباعة','',{b:false}),EL_('ptime','وقت الطباعة','',{b:false}),EL_('note','نص حر','',{text:''}),EL_('page','رقم الصفحة','fc',{b:false}),EL_('signs','التوقيعات','end')];
+const PAGE_STYLE={paper:'A4',unit:'mm',pw:210,ph:297,hg:2,fgap:2,scale:100,repeatHead:true,hfirst:false,ffirst:false,logoH:13,lineH:1.25,funit:'pt'};
+/* القوالب المحفوظة من 2.2 و2.3 ليها هامش واحد وإظهار شعار */
+function upgradeDesign(o,saved){const s=saved||{};for(const k of ['mt','mb','ml','mr'])if(s[k]===undefined)o[k]=+o.margin;
+ if(!s.els&&s.logo===false)o.els=o.els.map(e=>e.id==='logo'?{...e,pos:''}:e);return o}
+function paperSize(D){let [,w,h]=PAPERS[D.paper]||PAPERS.A4;if(D.paper==='custom'){w=Math.min(1000,Math.max(50,+D.pw||210));h=Math.min(1500,Math.max(50,+D.ph||297))}
+ return D.orient==='landscape'?[Math.max(w,h),Math.min(w,h)]:[Math.min(w,h),Math.max(w,h)]}
+const PXMM=96/25.4;
+function sheetCss(D){const u=D.funit==='px'?'px':'pt',[W]=paperSize(D),P=Object.fromEntries(D.parts.map(p=>[p.id,p]));
+ const part=(id,size,color,bg)=>{const p=P[id]||{};return `font-size:${+p.size||size}${u};color:${p.color||color};${p.bg||bg?`background:${p.bg||bg};`:''}${p.font?`font-family:'${p.font}',Cairo,sans-serif;`:''}font-weight:${p.b?700:400};font-style:${p.i?'italic':'normal'};text-decoration:${p.u?'underline':'none'}`};
+ const fs=+D.fsize;return `.sheet{color:${D.fg};font-family:'${D.font}',Cairo,sans-serif;font-size:${fs}${u};direction:rtl;margin:0 auto;width:${W}mm}
+.sheet *{box-sizing:border-box}.sheet .pg{position:relative;overflow:hidden;background:${D.bg};width:${W}mm}
+.sheet .pgin{position:absolute;display:flex;flex-direction:column}.sheet .pb{flex:1;min-height:0}
+.sheet .zn{display:flex;align-items:center;gap:4mm;line-height:1.35}.sheet .zn>div{flex:1 1 0;min-width:0}.sheet .zn>.z-c{flex:2 1 0;text-align:center}.sheet .zn>.z-r{text-align:center}.sheet .z-r>*{text-align:center}.sheet .zn>.z-l{text-align:left}.sheet .zn .il{display:inline-block;margin:0 1.5mm}.sheet .zn .el-factory{white-space:nowrap}
+.sheet .bl{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;column-gap:0}.sheet .u{display:flow-root}.sheet .cap{text-align:center;margin:1mm 0;line-height:1.35;${part('cap',fs+1.5,D.fg)}}
+.sheet table{width:100%;border-collapse:collapse;table-layout:auto;margin:0 0 2mm;border:${D.bw*1.6}px solid ${D.border};background:${D.bg}}
+.sheet th,.sheet td{border:${D.bw}px solid ${D.border};padding:0 1px;height:${D.rowH}mm;text-align:${D.align};vertical-align:middle;position:static;line-height:${+D.lineH||1.25};${part('td',fs,D.fg)}}
+.sheet th{${part('th',+D.hsize,D.headFg,D.headBg)}}.sheet td.lb{white-space:nowrap;${part('lb',fs-0.5,D.fg)}}.sheet th.lb{font-size:${+D.hsize+2}${u};width:19mm}.sheet td.n{direction:ltr;unicode-bidi:isolate}
+.sheet .mt{table-layout:fixed}.sheet .mt th.lb{width:21mm}.sheet th.pad,.sheet td.pad{background:none;border-color:transparent}
+.sheet th.v{height:20mm}.sheet th.v span{writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap}
+.sheet tr.tt td{border-top-width:${D.bw*2}px;${part('tt',fs,D.fg)}}.sheet tr.gr td{text-align:right;padding-inline-start:2mm;${part('gr',fs,D.fg)}}${D.zebra?`.sheet tr:nth-child(even) td{background:${D.zebra}}`:''}
+.sheet .sg{display:flex;justify-content:space-between;padding:3mm 12mm 6mm;font-size:${fs+3}${u}}.sheet .ft .sg{padding:1mm 12mm}`}
+/* ===== الرأس والتذييل ===== */
+function elHtml(e,D,ctx){const u=D.funit==='px'?'px':'pt',base={factory:+D.fsize+2,title:+D.tsize,period:+D.tsize,signs:+D.fsize+3}[e.id]||+D.fsize;
+ const st=`font-size:${+e.size||base}${u};${e.color?'color:'+e.color+';':''}font-weight:${e.b?700:400};font-style:${e.i?'italic':'normal'};text-decoration:${e.u?'underline':'none'}`;
+ const wrap=(h,inline)=>h?`<div class="el el-${e.id}${inline?' il':''}" style="${st}">${h}</div>`:'';
+ switch(e.id){
+  case 'factory':return wrap(D.right.split('\n').map(E).join('<br>'));
+  case 'title':return wrap(E(D.title),1);
+  case 'period':return wrap(ctx.when,1);
+  case 'logo':return DB.logo&&DB.logo.data?wrap(`<img src="data:${DB.logo.type||'image/png'};base64,${DB.logo.data}" style="height:${+D.logoH||13}mm">`):'';
+  case 'pdate':return wrap('طباعة: '+dfmt(ctx.now.date,D));
+  case 'ptime':return wrap('الساعة '+dg(ctx.now.time,D));
+  case 'note':return wrap(E(e.text||''));
+  case 'page':return ctx.pages>1?wrap('صفحة '+dg(ctx.page,D)+' من '+dg(ctx.pages,D)):'';
+  case 'signs':return D.signs.trim()?`<div class="sg" style="${st}">${D.signs.split('|').map(s=>`<span>${E(s.trim())}</span>`).join('')}</div>`:''}
+ return ''}
+function zonesHtml(k,D,ctx){const first=ctx.page===1;if(!first&&(k==='h'?D.hfirst:D.ffirst))return '';
+ const at=p=>D.els.filter(e=>e.pos===p).map(e=>elHtml(e,D,ctx)).join('');
+ const sig=D.els.find(e=>e.id==='signs'&&e.pos[0]===k);
+ const z=['r','c','l'].map(s=>D.els.filter(e=>e.pos===k+s&&e.id!=='signs').map(e=>elHtml(e,D,ctx)).join(''));
+ const row=z.some(Boolean)?`<div class="zn"><div class="z-r">${z[0]}</div><div class="z-c">${z[1]}</div><div class="z-l">${z[2]}</div></div>`:'';
+ return row+(sig?elHtml(sig,D,ctx):'')}
+/* ===== تقسيم الصفحات ===== */
+function nowStamp(){const d=new Date(),p=n=>String(n).padStart(2,'0');return {date:d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate()),time:p(d.getHours())+':'+p(d.getMinutes())}}
+/* body: صفوف .bl فيها أجزاء التقرير. بترجع HTML الصفحات */
+function paginate(host,body,D,when){
+ const [W,H]=paperSize(D),m=k=>Math.min(k==='mt'||k==='mb'?H/3:W/3,Math.max(0,+D[k]||0)),ML=m('ml'),MR=m('mr'),MT=m('mt'),MB=m('mb'),cw=(W-ML-MR)*PXMM,now=nowStamp();
+ const box=document.createElement('div');box.style.cssText='position:absolute;visibility:hidden;left:-20000px;top:0';const s=document.createElement('div');s.className='sheet';box.append(s);host.append(box);
+ const outer=el=>{const c=getComputedStyle(el);return el.getBoundingClientRect().height+parseFloat(c.marginTop)+parseFloat(c.marginBottom)};
+ const ctx={when,now,page:1,pages:2};
+ const zoneH=(k,page)=>{const h=zonesHtml(k,D,{...ctx,page});if(!h)return 0;s.style.width=cw+'px';s.innerHTML=`<div class="u ${k==='h'?'hd':'ft'}">${h}</div>`;return outer(s.firstChild)+(+D[k==='h'?'hg':'fgap']||0)*PXMM};
+ const hf={h1:zoneH('h',1),h2:zoneH('h',2),f1:zoneH('f',1),f2:zoneH('f',2)};
+ const room=p=>(H-MT-MB)*PXMM-(p===1?hf.h1+hf.f1:hf.h2+hf.f2)-2;
+ const tmp=document.createElement('div');tmp.innerHTML=body;const blocks=[...(tmp.querySelector('.bl')?.children||[])];
+ const groups=[];let sum=0;for(const b of blocks){const w=parseFloat(b.style.width)||100;if(!groups.length||sum+w>100.5){groups.push([]);sum=0}groups[groups.length-1].push(b);sum+=w}
+ const sig=D.els.find(e=>e.id==='signs'&&e.pos==='end'),sigH=sig?elHtml(sig,D,{...ctx}):'';
+ /* قياس الوحدات عند عرض معين (بعد التصغير العرض بيكبر) */
+ function measure(z,roomPx){s.style.width=cw/z+'px';const units=[];let wide=1;
+  const add=(html,extra)=>{s.innerHTML=`<div class="u">${html}</div>`;const u=s.firstChild;for(const t of u.querySelectorAll('table')){const c=t.parentElement.clientWidth;if(c&&t.offsetWidth>c+1)wide=Math.min(wide,c/t.offsetWidth)}units.push({html,h:outer(u),...extra})};
+  for(const g of groups){
+   if(g.length>1){s.innerHTML=`<div class="u"><div class="bl">${g.map(x=>x.outerHTML).join('')}</div></div>`;if(outer(s.firstChild)<=roomPx){add(`<div class="bl">${g.map(x=>x.outerHTML).join('')}</div>`);continue}}
+   for(const b of g){const w=parseFloat(b.style.width)||100,wrap=h=>`<div class="bl"><div style="width:${w}%">${h}</div></div>`;let cap='';
+    for(const c of b.children){if(c.classList.contains('cap')){cap+=c.outerHTML;continue}add(wrap(cap+c.outerHTML),c.tagName==='TABLE'?{table:c.outerHTML,cap,wrap}:{});cap=''}
+    if(cap)add(wrap(cap))}}
+  if(sigH)add(sigH);return {units,wide}}
+ /* تقسيم جدول طويل: رأس الجدول يتكرر، وعرض الأعمدة ثابت فى كل الأجزاء */
+ function split(unit,z,first,other){s.style.width=cw/z+'px';s.innerHTML=`<div class="u">${unit.html}</div>`;const t=s.querySelector('table'),rows=[...t.rows];
+  let nh=0;while(nh<rows.length-1&&[...rows[nh].cells].every(c=>c.tagName==='TH'))nh++;
+  const hs=rows.map(r=>r.getBoundingClientRect().height),head=rows.slice(0,nh),headH=hs.slice(0,nh).reduce((a,b)=>a+b,0),base=outer(s.firstChild)-hs.reduce((a,b)=>a+b,0);
+  const full=rows.reduce((a,r)=>[...r.cells].reduce((n,c)=>n+c.colSpan,0)>[...a.cells].reduce((n,c)=>n+c.colSpan,0)||a.cells.length<r.cells.length?r:a,rows[0]);
+  const cols=[...full.cells].every(c=>c.colSpan===1)?`<colgroup>${[...full.cells].map(c=>`<col style="width:${(c.getBoundingClientRect().width/t.getBoundingClientRect().width*100).toFixed(3)}%">`).join('')}</colgroup>`:'';
+  const parts=[];let i=nh,left=first;
+  while(i<rows.length){const rep=parts.length===0||D.repeatHead;let used=base+(rep?headH:0),j=i;while(j<rows.length&&used+hs[j]<=left)used+=hs[j++];
+   while(j>i+1&&j<rows.length&&rows[j-1].classList.contains('gr'))used-=hs[--j];
+   if(j===i){if(left<other){parts.push(null);left=other;continue}used+=hs[j++]}
+   const nt=t.cloneNode(false);nt.innerHTML=cols+'<tbody>'+(rep?head.map(r=>r.outerHTML).join(''):'')+rows.slice(i,j).map(r=>r.outerHTML).join('')+'</tbody>';
+   if(cols)nt.style.tableLayout='fixed';parts.push({html:unit.wrap(unit.cap+nt.outerHTML),h:used});i=j;left=other}
+  return parts}
+ let z=1,M,pages;
+ if(D.fit){M=measure(1,Infinity);for(let k=0;k<4;k++){const total=M.units.reduce((a,u)=>a+u.h,0),nz=Math.min(1,room(1)/total,M.wide<1?z*M.wide:1);if(total*z<=room(1)+0.5&&M.wide>=1)break;z=Math.max(0.25,Math.min(nz,z*0.985));M=measure(z,Infinity)}
+  pages=[M.units]}
+ else{z=Math.min(1.5,Math.max(0.25,(+D.scale||100)/100));M=measure(z,room(2)/z);if(M.wide<1){z*=M.wide*0.995;M=measure(z,room(2)/z)}
+  pages=[[]];let used=0;const av=()=>room(pages.length)/z,next=()=>{pages.push([]);used=0};
+  for(const u of M.units){if(used+u.h<=av()){pages[pages.length-1].push(u);used+=u.h;continue}
+   if(u.table&&(u.h>room(2)/z||av()-used>av()*0.3)){const parts=split(u,z,av()-used,room(2)/z);s.style.width=cw/z+'px';
+    parts.forEach((p,i)=>{if(!p){next();return}if(i&&used)next();pages[pages.length-1].push(p);used+=p.h});continue}
+   if(used)next();pages[pages.length-1].push(u);used=u.h}}
+ box.remove();const n=pages.length;
+ return pages.map((L,i)=>{const c={when,now,page:i+1,pages:n},hd=zonesHtml('h',D,c),ft=zonesHtml('f',D,c);
+  return `<div class="pg" style="height:${H-0.3}mm"><div class="pgin" style="top:${MT}mm;bottom:${MB}mm;right:${MR}mm;left:${ML}mm">${hd?`<div class="u hd" style="margin-bottom:${+D.hg||0}mm">${hd}</div>`:''}<div class="pb"><div class="zm"${z!==1?` style="zoom:${z.toFixed(4)}"`:''}>${L.map(u=>`<div class="u">${u.html}</div>`).join('')}</div></div>${ft?`<div class="u ft" style="margin-top:${+D.fgap||0}mm">${ft}</div>`:''}</div></div>`}).join('')}
+/* ===== الطباعة ===== */
+function printSheet(html,D){const f=document.createElement('iframe');f.style.cssText='position:fixed;width:0;height:0;border:0;left:-9999px';document.body.append(f);
+ const fonts=[...document.querySelectorAll('link[rel=stylesheet]')].map(l=>l.outerHTML).join('')+[...document.querySelectorAll('style')].filter(s=>s.textContent.includes('@font-face')).map(s=>s.textContent.match(/@font-face\s*{[^}]*}/g).join('')).map(t=>'<style>'+t+'</style>').join('');
+ const d=f.contentDocument,[W,H]=paperSize(D);d.open();d.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">${fonts}<style>@page{size:${W}mm ${H}mm;margin:0}html,body{margin:0;padding:0}body{-webkit-print-color-adjust:exact;print-color-adjust:exact}${sheetCss(D)}.sheet .pg{break-after:page;page-break-after:always}.sheet .pg:last-child{break-after:auto;page-break-after:auto}</style></head><body><div class="sheet">${html}</div></body></html>`);d.close();
+ const go=()=>{f.contentWindow.focus();f.contentWindow.print();setTimeout(()=>f.remove(),60000)};
+ Promise.resolve(d.fonts&&d.fonts.ready).then(()=>setTimeout(go,250))}
+/* نسخة بدون تقسيم صفحات لتصدير Excel */
+function xlsxSource(body,D,when){const box=document.createElement('div'),shownEl=id=>D.els.some(e=>e.id===id&&e.pos);
+ box.innerHTML=`<div class="rt">${shownEl('factory')?E(D.right.split('\n').join(' - ')):''}</div><h1>${shownEl('title')?E(D.title):''} ${shownEl('period')?E(when):''}</h1>${body}${shownEl('signs')&&D.signs.trim()?`<div class="sg">${D.signs.split('|').map(s=>`<b>${E(s.trim())}</b>`).join('')}</div>`:''}`;return box}
+function xlsxPage(D){const inch=v=>((+v||0)/25.4).toFixed(2),[W,H]=paperSize(D),code=XLPAPER[D.paper];
+ const codes={page:'&P / &N',pdate:'&D',ptime:'&T'},hf=k=>['r','c','l'].map(s=>{const t=D.els.filter(e=>e.pos===k+s).map(e=>codes[e.id]||(e.id==='note'?String(e.text||'').replace(/&/g,'&&'):'')).filter(Boolean).join('  ');return t?'&amp;'+{r:'R',c:'C',l:'L'}[s]+t.replace(/&/g,'&amp;').replace(/</g,'&lt;'):''}).reverse().join('');
+ const h=hf('h'),f=hf('f');
+ return `<pageMargins left="${inch(D.ml)}" right="${inch(D.mr)}" top="${inch(+D.mt+(h?6:0))}" bottom="${inch(+D.mb+(f?6:0))}" header="${inch(D.mt)}" footer="${inch(D.mb)}"/><pageSetup ${code?`paperSize="${code}"`:`paperWidth="${W}mm" paperHeight="${H}mm"`} orientation="${D.orient}" ${D.fit?'fitToWidth="1" fitToHeight="1"':`scale="${Math.min(150,Math.max(25,+D.scale||100))}"`}/>${h||f?`<headerFooter>${h?`<oddHeader>${h}</oddHeader>`:''}${f?`<oddFooter>${f}</oddFooter>`:''}</headerFooter>`:''}`}
+/* المخزنين والتسويات والإقفال السنوى وتقارير الحركة واستوديو التصميم. تصميم وتطوير | وائل جمال رفاعي */
 const SEP='منفصل';
 const inRecipe=m=>m==='البلاستيك'||DB.recipes.recipes.some(r=>+r.q[m]);
 const storeOf=(d,item,old)=>/منفصل/.test(d)?SEP:/[إا]نتاج/.test(d)?'إنتاج':old?(old.store||'إنتاج'):sepItems().includes(item)?SEP:'إنتاج';
@@ -529,6 +644,7 @@ function setWaste(p,u){need(M.user.role==='admin','للمدير فقط');const R
 /* ===== التصميمات ===== */
 const ORDER=['ذرة صفراء','كسب فول صويا','جلوتين','فول فات','هاى فات','نخالة قمح','آحادي فوسفات','مسحوق بريمكس','مسحوق لايسين','مسحوق ميثايونين','كولين كلورايد','ثيرونين','حجر جيري','ملح طعام','انزيم الطاقة','مضاد سموم','بيكربونات صوديوم','منشط نمو','مضاد كوكسيديا','مضاد أكسدة','انزيم فياتيز','مضاد كولسترديا','محسن دهون','البلاستيك'];
 const STYLE={orient:'landscape',margin:6,font:'Cairo',fsize:8,hsize:8.5,tsize:14,headBg:'#ffc000',headFg:'#000000',border:'#000000',bw:1.4,bg:'#ffffff',fg:'#000000',zebra:'',align:'center',rowH:5.2,dec:1,tdec:3,zero:false,digits:'en',dfmt:'d/m/y',fit:true,logo:true,right:'محافظة أسيوط\nشركة السلام لعلف الدواجن',signs:'أمين المخزن | مدير الإنتاج | مدير الشركة'};
+Object.assign(STYLE,PAGE_STYLE);
 const C_=(id,label)=>({id,label,show:true,w:''});
 const DEFS={
  daily:{...STYLE,title:'بيان حركة الإنتاج والخامات والمنصرف عن يوم',perRow:12,showAll:false,
@@ -542,7 +658,7 @@ const DEFS={
   scols:[C_('name','اسم الصنف'),C_('cls','التصنيف'),C_('open','الرصيد السابق'),C_('inc','الوارد'),C_('out','المنصرف'),C_('adj','التسويات'),C_('bal','الرصيد المتبقي')]}};
 const studio=k=>{const s=((DB.rcfg||{}).studio||{})[k]||{};return {list:s.list||{},active:s.active||'الأصلى'}};
 /* دمج التصميم المحفوظ مع الأصلى: أى خاصية أو عمود جديد يظهر من غير ما يضيع المحفوظ */
-function design(k,d){const base=clone(DEFS[k]),o={...base,...clone(d||{})};for(const key of ['blocks','mrows','frows','icols','dcols','scols'])if(base[key]){const have=o[key]||[];o[key]=have.concat(base[key].filter(x=>!have.some(y=>y.id===x.id)))}return o}
+function design(k,d){const base={...clone(DEFS[k]),els:ELS(),parts:PARTS()},o={...base,...clone(d||{})};for(const key of ['blocks','mrows','frows','icols','dcols','scols','els','parts'])if(base[key]){const have=o[key]||[];o[key]=have.concat(base[key].filter(x=>!have.some(y=>y.id===x.id)))}return upgradeDesign(o,d)}
 function saveStudio(p,u){need(M.user.role==='admin','التصميم للمدير فقط');need(DEFS[p.report],'تقرير غير معروف');const name=String(p.name||'').trim();need(name&&name!=='الأصلى'||p.use,'اكتب اسم للتصميم');
  const s=studio(p.report),list={...s.list};if(p.use){need(name==='الأصلى'||list[name],'التصميم غير موجود')}else if(p.remove){need(!(list[name]||{}).locked,'التصميم مقفول');delete list[name]}
  else{if(p.lock!==undefined){need(list[name],'احفظ التصميم الأول');list[name]={...list[name],locked:!!p.lock}}else{need(!(list[name]||{}).locked,'التصميم مقفول، افتح القفل الأول');list[name]=p.design}}
@@ -579,9 +695,6 @@ function arranged(saved,names,showAll,has){const known=saved.map(x=>x.id),all=sa
  return all.filter(x=>x.show&&(x.blank||names.includes(x.id)&&(showAll||ORDER.includes(x.id)||has(x.id))))}
 const matNames=data=>{const n=data.mats.map(r=>r.name).filter(x=>x!=='وووووو');return ORDER.filter(x=>n.includes(x)).concat(n.filter(x=>!ORDER.includes(x)))};
 const wd=c=>c.w?` style="width:${+c.w}mm"`:'';
-function header(D,dateText){const logo=D.logo&&DB.logo&&DB.logo.data?`<img src="data:${DB.logo.type||'image/png'};base64,${DB.logo.data}" style="height:13mm">`:'';
- return `<div class="hd"><div class="rt">${D.right.split('\n').map(E).join('<br>')}</div><h1>${E(D.title)} &nbsp; ${dateText}</h1><div class="lg">${logo}</div></div>`}
-const signs=D=>D.signs.trim()?`<div class="sg">${D.signs.split('|').map(s=>`<b>${E(s.trim())}</b>`).join('')}</div>`:'';
 function dailyHtml(X,D){const names=matNames(X),by=Object.fromEntries(X.mats.map(r=>[r.name,r]));
  const cols=arranged(D.mats,names,D.showAll,n=>{const r=by[n];return r.open||r.inc||r.out||r.bal});const per=Math.max(1,+D.perRow||12);
  const B={mats(){let h='';for(let i=0;i<cols.length;i+=per){const C=cols.slice(i,i+per);
@@ -590,7 +703,7 @@ function dailyHtml(X,D){const names=matNames(X),by=Object.fromEntries(X.mats.map
   feed(){const fn=X.feed.map(r=>String(r.id)),f=Object.fromEntries(X.feed.map(r=>[String(r.id),r]));const known=D.feeds.map(x=>x.id),C=D.feeds.concat(fn.filter(i=>!known.includes(i)).map(i=>({id:i,label:f[i].name,show:true}))).filter(c=>c.show&&(c.blank||f[c.id]));
    return `<div class="cap">بيان العلف الناتج والمنصرف</div><table class="fd"><tr><th class="lb">البيـــــان</th>${C.map(c=>`<th class="v"${wd(c)}><span>${E(c.label)}</span></th>`).join('')}</tr>${shown(D.frows).map(row=>`<tr><td class="lb">${E(row.label)}</td>${C.map(c=>{const v=c.blank||row.blank?'':f[c.id][row.id];return `<td class="n">${row.id==='reg'?dg(v,D):nf(v,D.tdec,D)}</td>`}).join('')}</tr>`).join('')}</table>`},
   inRaw:()=>inTable('الوارد من الخامات',X.inRaw,D),inAdd:()=>inTable('الوارد من الإضافات',X.inAdd,D)};
- return header(D,dfmt(X.date,D))+`<div class="bl">${shown(D.blocks).map(b=>`<div style="width:${Math.min(100,+b.w||100)}%">${B[b.id]()}</div>`).join('')}</div>`+signs(D)}
+ return `<div class="bl">${shown(D.blocks).map(b=>`<div style="width:${Math.min(100,+b.w||100)}%">${B[b.id]()}</div>`).join('')}</div>`}
 function inTable(t,rows,D){const C=shown(D.icols),n=Math.max(+D.inRows||0,rows.length);
  return `<div class="cap">${t}</div><table class="in"><tr>${C.map(c=>`<th${wd(c)}>${E(c.label)}</th>`).join('')}</tr>${Array.from({length:n},(_,i)=>{const r=rows[i];return `<tr>${C.map(c=>`<td class="${c.id==='qty'?'n':''}">${!r||c.blank?'':c.id==='qty'?nf(r.qty,D.tdec,D):c.id==='date'?dfmt(r.date,D):E(r[c.id])}</td>`).join('')}</tr>`}).join('')}</table>`}
 const cellOf=(r,c,D)=>c.blank?'':['qty','value','open','inc','out','adj','bal'].includes(c.id)?nf(r[c.id],c.id==='value'?2:D.dec,D):c.id==='price'?nf(r.price,2,D):c.id==='date'?dfmt(r.date,D):E(r[c.id]);
@@ -601,35 +714,20 @@ function addsHtml(X,D){const C=shown(D.dcols),S=shown(D.scols),th=L=>`<tr>${L.ma
  const B={moves(){const g=D.group,keys=g?[...new Set(X.rows.map(r=>r[g]))]:[''];
    return `<div class="cap">الحركات</div><table>${th(C)}${keys.map(k=>{const L=g?X.rows.filter(r=>r[g]===k):X.rows;return (g?`<tr class="gr"><td colspan="${C.length}">${E(AGROUPS[g])}: ${g==='date'?dfmt(k,D):E(k||'—')}</td></tr>`:'')+L.map(r=>`<tr>${C.map(c=>`<td>${cellOf(r,c,D)}</td>`).join('')}</tr>`).join('')+(g?tot(L,'وارد المجموعة'):'')}).join('')}${tot(X.rows,'إجمالى الوارد')}</table>`},
   sum:()=>`<div class="cap">ملخص الأرصدة (طن)</div><table>${th(S)}${X.sum.map(r=>`<tr>${S.map(c=>`<td>${cellOf(r,c,D)}</td>`).join('')}</tr>`).join('')}</table>`};
- return header(D,`من ${dfmt(X.from,D)} إلى ${dfmt(X.to,D)}`)+`<div class="bl">${shown(D.blocks).map(b=>`<div style="width:${Math.min(100,+b.w||100)}%">${B[b.id]()}</div>`).join('')}</div>`+signs(D)}
-function sheetCss(D){const w=D.orient==='portrait'?210:297;return `.sheet{width:${w-2*D.margin}mm;background:${D.bg};color:${D.fg};font-family:'${D.font}',Cairo,sans-serif;font-size:${D.fsize}pt;direction:rtl;margin:0 auto}
-.sheet .hd{display:flex;align-items:center;justify-content:space-between;gap:4mm;margin-bottom:2mm}.sheet .hd h1{font-size:${D.tsize}pt;margin:0;flex:1;text-align:center;color:inherit}.sheet .rt{font-weight:700;text-align:center;font-size:${+D.fsize+2}pt}.sheet .lg{min-width:20mm;text-align:left}
-.sheet .bl{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:2mm 0}.sheet .cap{text-align:center;font-weight:700;font-size:${+D.fsize+1.5}pt;margin:1mm 0}
-.sheet table{width:100%;border-collapse:collapse;table-layout:auto;margin:0 0 2mm;border:${D.bw*1.6}px solid ${D.border};background:${D.bg}}
-.sheet th,.sheet td{border:${D.bw}px solid ${D.border};padding:0 1px;height:${D.rowH}mm;text-align:${D.align};vertical-align:middle;position:static;color:${D.fg};line-height:1.25}
-.sheet th{background:${D.headBg};color:${D.headFg};font-size:${D.hsize}pt;font-weight:700}.sheet td.lb{font-weight:700;white-space:nowrap;font-size:${D.fsize-0.5}pt}.sheet th.lb{font-size:${+D.hsize+2}pt;width:19mm}.sheet td.n{direction:ltr;unicode-bidi:isolate}
-.sheet .mt{table-layout:fixed}.sheet .mt th.lb{width:21mm}.sheet th.pad,.sheet td.pad{background:none;border-color:transparent}
-.sheet th.v{height:20mm}.sheet th.v span{writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap}
-.sheet tr.tt td{font-weight:700;border-top-width:${D.bw*2}px}.sheet tr.gr td{font-weight:700;text-align:right;padding-inline-start:2mm}${D.zebra?`.sheet tr:nth-child(even) td{background:${D.zebra}}`:''}
-.sheet .sg{display:flex;justify-content:space-between;padding:3mm 12mm 6mm;font-size:${+D.fsize+3}pt}`}
-function printSheet(html,D){const f=document.createElement('iframe');f.style.cssText='position:fixed;width:0;height:0;border:0;left:-9999px';document.body.append(f);
- const fonts=[...document.querySelectorAll('link[rel=stylesheet]')].map(l=>l.outerHTML).join('')+[...document.querySelectorAll('style')].filter(s=>s.textContent.includes('@font-face')).map(s=>s.textContent.match(/@font-face\s*{[^}]*}/g).join('')).map(t=>'<style>'+t+'</style>').join('');
- const d=f.contentDocument,H=D.orient==='portrait'?297:210,W=D.orient==='portrait'?210:297;d.open();d.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">${fonts}<style>@page{size:A4 ${D.orient};margin:${D.margin}mm}body{margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}${sheetCss(D)}</style></head><body><div class="sheet">${html}</div></body></html>`);d.close();
- const go=()=>{const s=d.querySelector('.sheet');if(D.fit){f.style.width=W+'mm';f.style.height=H+'mm';const room=(H-2*D.margin-1)*96/25.4,h=s.scrollHeight;if(h>room)s.style.zoom=room/h}f.contentWindow.focus();f.contentWindow.print();setTimeout(()=>f.remove(),60000)};
- Promise.resolve(d.fonts&&d.fonts.ready).then(()=>setTimeout(go,250))}
+ return `<div class="bl">${shown(D.blocks).map(b=>`<div style="width:${Math.min(100,+b.w||100)}%">${B[b.id]()}</div>`).join('')}</div>`}
 /* Excel بنفس العناوين والألوان والحدود. الجداول تحت بعض */
 function sheetXlsx(box,D,name){const col=n=>{let s='';while(n){const r=(n-1)%26;s=String.fromCharCode(65+r)+s;n=(n-1-r)/26}return s},hex=c=>'FF'+c.slice(1).toUpperCase(),grid=[],merges=[];let r=0,max=1;
  const put=(y,x,v,s)=>{(grid[y]||(grid[y]=[]))[x]={v,s};max=Math.max(max,x+1)};
  const line=(t,s,span)=>{put(r,0,t,s);if(span>1)merges.push('A'+(r+1)+':'+col(span)+(r+1));r++};
  const width=Math.max(1,...[...box.querySelectorAll('table')].map(t=>[...t.rows[0].cells].reduce((n,c)=>n+c.colSpan,0)));
- line(box.querySelector('.rt').innerText.replace(/\n/g,' - '),3,width);line(box.querySelector('h1').innerText,3,width);r++;
- box.querySelectorAll('.bl>div').forEach(b=>{const cap=b.querySelector('.cap');if(cap)line(cap.innerText,3,width);
+ for(const t of [box.querySelector('.rt'),box.querySelector('h1')])if(t.textContent.trim())line(t.textContent.trim(),3,width);r++;
+ box.querySelectorAll('.bl>div').forEach(b=>{const cap=b.querySelector('.cap');if(cap)line(cap.textContent,3,width);
   b.querySelectorAll('table').forEach(t=>{const used={};[...t.rows].forEach((tr,i)=>{let x=0;for(const c of tr.cells){while(used[(r+i)+','+x])x++;const v=c.textContent.trim(),num=v.replace(/,/g,'');
       for(let a=0;a<c.rowSpan;a++)for(let z=0;z<c.colSpan;z++){used[(r+i+a)+','+(x+z)]=1;put(r+i+a,x+z,a||z?'':/^-?\d+(\.\d+)?$/.test(num)?Number(num):v,c.classList.contains('pad')?0:c.tagName==='TH'?2:1)}
       if(c.rowSpan>1||c.colSpan>1)merges.push(col(x+1)+(r+i+1)+':'+col(x+c.colSpan)+(r+i+c.rowSpan));x+=c.colSpan}});r+=t.rows.length+1})});
  const sg=box.querySelector('.sg');if(sg)[...sg.children].forEach((b,i,a)=>put(r,Math.floor(i*width/a.length),b.textContent,3));
  const X=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
- const sheet=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0" rightToLeft="1"/></sheetViews><cols><col min="1" max="1" width="16" customWidth="1"/>${max>1?`<col min="2" max="${max}" width="${max>14?6.5:14}" customWidth="1"/>`:''}</cols><sheetData>${Array.from(grid,(row,y)=>row?`<row r="${y+1}">${Array.from(row,(c,x)=>{if(!c)return '';const ref=col(x+1)+(y+1);return typeof c.v==='number'?`<c r="${ref}" s="${c.s}"><v>${c.v}</v></c>`:`<c r="${ref}" s="${c.s}" t="inlineStr"><is><t xml:space="preserve">${X(c.v)}</t></is></c>`}).join('')}</row>`:'').join('')}</sheetData>${merges.length?`<mergeCells count="${merges.length}">${merges.map(m=>`<mergeCell ref="${m}"/>`).join('')}</mergeCells>`:''}<pageMargins left="0.2" right="0.2" top="0.2" bottom="0.2" header="0" footer="0"/><pageSetup paperSize="9" orientation="${D.orient}" fitToWidth="1" fitToHeight="0"/></worksheet>`;
+ const sheet=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="${D.fit?1:0}"/></sheetPr><sheetViews><sheetView workbookViewId="0" rightToLeft="1"/></sheetViews><cols><col min="1" max="1" width="16" customWidth="1"/>${max>1?`<col min="2" max="${max}" width="${max>14?6.5:14}" customWidth="1"/>`:''}</cols><sheetData>${Array.from(grid,(row,y)=>row?`<row r="${y+1}">${Array.from(row,(c,x)=>{if(!c)return '';const ref=col(x+1)+(y+1);return typeof c.v==='number'?`<c r="${ref}" s="${c.s}"><v>${c.v}</v></c>`:`<c r="${ref}" s="${c.s}" t="inlineStr"><is><t xml:space="preserve">${X(c.v)}</t></is></c>`}).join('')}</row>`:'').join('')}</sheetData>${merges.length?`<mergeCells count="${merges.length}">${merges.map(m=>`<mergeCell ref="${m}"/>`).join('')}</mergeCells>`:''}${xlsxPage(D)}</worksheet>`;
  const al='<alignment horizontal="center" vertical="center" wrapText="1"/>',br='<border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/><diagonal/></border>';
  const styles=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="3"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><color rgb="${hex(D.headFg)}"/><name val="Arial"/></font><font><b/><sz val="13"/><name val="Arial"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="${hex(D.headBg)}"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>${br}</borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="4"><xf fontId="0" fillId="0" borderId="0"/><xf fontId="0" fillId="0" borderId="1" applyBorder="1" applyAlignment="1">${al}</xf><xf fontId="1" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">${al}</xf><xf fontId="2" fillId="0" borderId="0" applyFont="1" applyAlignment="1">${al}</xf></cellXfs></styleSheet>`;
  saveBlob(new Blob([zip({'[Content_Types].xml':'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>',
@@ -639,31 +737,52 @@ function sheetXlsx(box,D,name){const col=n=>{let s='';while(n){const r=(n-1)%26;
   'xl/worksheets/sheet1.xml':sheet,'xl/styles.xml':styles})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),name+'.xlsx')}
 
 /* ===== الاستوديو ===== */
-const FIELDS=[['title','عنوان التقرير','t'],['right','سطور الشركة','a'],['signs','التوقيعات (افصل بـ |)','t'],['logo','إظهار الشعار','c'],['orient','الورقة A4','s',[['landscape','بالعرض'],['portrait','بالطول']]],['margin','الهامش (مم)','n'],['fit','تصغير ليدخل فى صفحة واحدة','c'],['font','الخط','f'],['fsize','حجم الخط','n'],['hsize','خط العناوين','n'],['tsize','خط عنوان التقرير','n'],['rowH','ارتفاع الصف (مم)','n'],['align','المحاذاة','s',[['center','وسط'],['right','يمين'],['left','يسار']]],['headBg','خلفية العناوين','k'],['headFg','لون خط العناوين','k'],['fg','لون الخط','k'],['bg','خلفية التقرير','k'],['border','لون الحدود','k'],['bw','سمك الحدود','n'],['zebra','تظليل الصفوف (فاضى = بدون)','t'],['dec','كسور الكمية / الكيلو','n'],['tdec','كسور الأطنان','n'],['zero','إظهار الأصفار','c'],['digits','شكل الأرقام','s',[['en','123'],['ar','١٢٣']]],['dfmt','شكل التاريخ','s',[['d/m/y','31 / 12 / 2026'],['y/m/d','2026/12/31'],['long','الخميس 31/12/2026']]]];
+const opts=o=>Object.entries(o).map(([k,v])=>[k,v[0]]);
+const GROUPS_=[['g','النصوص والشكل',[['title','عنوان التقرير','t'],['right','سطور الشركة','a'],['signs','التوقيعات (افصل بـ |)','t'],['font','الخط','f'],['funit','وحدة حجم الخط','s',[['pt','نقطة'],['px','بكسل']]],['fsize','حجم الخط','n'],['hsize','خط العناوين','n'],['tsize','خط عنوان التقرير','n'],['lineH','تباعد الأسطر','n'],['rowH','ارتفاع الصف (مم)','n'],['align','المحاذاة','s',[['center','وسط'],['right','يمين'],['left','يسار']]],['headBg','خلفية العناوين','k'],['headFg','لون خط العناوين','k'],['fg','لون الخط','k'],['bg','خلفية التقرير','k'],['border','لون الحدود','k'],['bw','سمك الحدود','n'],['zebra','تظليل الصفوف (فاضى = بدون)','t']]],
+ ['p','الورق والهوامش',[['paper','مقاس الورق','s',opts(PAPERS)],['unit','وحدة المقاسات','s',[['mm','ملليمتر'],['cm','سنتيمتر']]],['pw','عرض المقاس المخصص','m'],['ph','طول المقاس المخصص','m'],['orient','الاتجاه','s',[['landscape','بالعرض'],['portrait','بالطول']]],['preset','هوامش جاهزة','s',[['','— اختار —'],...opts(MARGINS)]],['mt','هامش أعلى','m'],['mb','هامش أسفل','m'],['mr','هامش يمين','m'],['ml','هامش شمال','m'],['hg','مسافة بعد الرأس','m'],['fg_','مسافة قبل التذييل','m'],['fit','تصغير ليدخل فى صفحة واحدة','c'],['scale','نسبة التكبير % (من غير تصغير تلقائى)','n'],['repeatHead','تكرار رؤوس الجداول فى الصفحات','c'],['hfirst','الرأس فى الصفحة الأولى فقط','c'],['ffirst','التذييل فى الصفحة الأولى فقط','c'],['logoH','ارتفاع الشعار','m']]],
+ ['n','الأرقام والتاريخ',[['dec','كسور الكمية / الكيلو','n'],['tdec','كسور الأطنان','n'],['zero','إظهار الأصفار','c'],['digits','شكل الأرقام','s',[['en','123'],['ar','١٢٣']]],['dfmt','شكل التاريخ','s',[['d/m/y','31 / 12 / 2026'],['y/m/d','2026/12/31'],['long','الخميس 31/12/2026']]]]]];
 const EXTRA={daily:[['perRow','عدد الأصناف فى الجدول الواحد','n'],['showAll','إظهار كل الأصناف حتى من غير رصيد','c'],['inRows','سطور جداول الوارد','n']],adds:[['group','تجميع الحركات حسب','s',Object.entries(AGROUPS)]]};
 const LISTS_={daily:[['blocks','أماكن الجداول وعرضها %'],['mats','أعمدة الخامات'],['mrows','صفوف الخامات'],['feeds','أعمدة العلف'],['frows','صفوف العلف'],['icols','أعمدة جداول الوارد']],adds:[['blocks','أماكن الجداول وعرضها %'],['dcols','أعمدة الحركات'],['scols','أعمدة الملخص']]};
 function studioPanel(host,key,D,locked,items,redraw){
  for(const [k] of LISTS_[key])if(items[k]){const have=D[k].map(x=>x.id);D[k]=D[k].concat(items[k].filter(x=>!have.includes(x.id)))}
- const f=([k,l,t,o])=>`<label class="fl">${l}${t==='c'?`<input type="checkbox" data-f="${k}"${D[k]?' checked':''}>`:t==='a'?`<textarea data-f="${k}" rows="2">${E(D[k])}</textarea>`:t==='s'?`<select data-f="${k}">${o.map(x=>`<option value="${x[0]}"${x[0]===D[k]?' selected':''}>${x[1]}</option>`).join('')}</select>`:t==='f'?`<select data-f="${k}">${(typeof allFonts==='function'?allFonts():[['Cairo','القاهرة']]).map(x=>`<option value="${E(x[0])}"${x[0]===D[k]?' selected':''}>${E(x[1])}</option>`).join('')}</select>`:`<input data-f="${k}" type="${t==='k'?'color':t==='n'?'number':'text'}" step="0.1" value="${E(D[k])}">`}</label>`;
+ const cm=D.unit==='cm',fontList=typeof allFonts==='function'?allFonts():[['Cairo','القاهرة']];
+ const fontOpts=(v,blank)=>(blank?'<option value="">خط التقرير</option>':'')+[...fontList,...['Arial','Tahoma'].filter(n=>!fontList.some(x=>x[0]===n)).map(n=>[n,n])].map(x=>`<option value="${E(x[0])}"${x[0]===v?' selected':''}>${E(x[1])}</option>`).join('');
+ const val=(k,t)=>{const v=D[k==='fg_'?'fg_':k];return t==='m'?+((k==='fg_'?+D.fgap:+D[k])/(cm?10:1)).toFixed(3):v};
+ const f=([k,l,t,o])=>`<label class="fl">${l}${t==='m'?` (${cm?'سم':'مم'})`:''}${t==='c'?`<input type="checkbox" data-f="${k}"${D[k]?' checked':''}>`:t==='a'?`<textarea data-f="${k}" rows="2">${E(D[k])}</textarea>`:t==='s'?`<select data-f="${k}">${o.map(x=>`<option value="${x[0]}"${x[0]===(D[k]??'')?' selected':''}>${x[1]}</option>`).join('')}</select>`:t==='f'?`<select data-f="${k}">${fontOpts(D[k])}</select>`:`<input data-f="${k}" data-t="${t}" type="${t==='k'?'color':t==='n'||t==='m'?'number':'text'}" step="0.1" value="${E(val(k,t))}">`}</label>`;
  const open=new Set([...host.querySelectorAll('details[open]')].map(x=>x.dataset.k));
- host.innerHTML=`<fieldset ${locked?'disabled':''}><details data-k="g"${open.has('g')?' open':''}><summary>الشكل والورق والأرقام</summary><div class="grid">${FIELDS.concat(EXTRA[key]).map(f).join('')}</div></details>${LISTS_[key].map(([k,l])=>`<details data-k="${k}"${open.has(k)?' open':''}><summary>${l}</summary><table class="ed">${D[k].map((x,i)=>`<tr data-l="${k}" data-i="${i}"><td><input type="checkbox" data-p="show"${x.show?' checked':''}></td><td><input data-p="label" value="${E(x.label)}"></td><td><input data-p="w" type="number" value="${E(x.w??'')}" placeholder="${k==='blocks'?'%':'عرض مم'}"></td><td><button data-m="-1">▲</button><button data-m="1">▼</button>${x.blank?'<button data-del>✕</button>':''}</td></tr>`).join('')}</table>${k==='blocks'?'':`<button data-add="${k}">+ ${/rows$/.test(k)?'سطر':'عمود'} فارغ</button>`}</details>`).join('')}</fieldset>`;
- host.onchange=e=>{const t=e.target,tr=t.closest('tr[data-l]');if(t.dataset.f){const k=t.dataset.f;D[k]=t.type==='checkbox'?t.checked:t.type==='number'?+t.value:t.value}else if(tr){const x=D[tr.dataset.l][tr.dataset.i];x[t.dataset.p]=t.type==='checkbox'?t.checked:t.value}redraw()};
- host.onclick=e=>{const t=e.target,tr=t.closest('tr[data-l]');if(t.dataset.add){D[t.dataset.add].push({id:'b'+Date.now(),label:'',show:true,w:'',blank:true})}else if(tr&&t.dataset.m){const L=D[tr.dataset.l],i=+tr.dataset.i,j=i+ +t.dataset.m;if(j<0||j>=L.length)return;[L[i],L[j]]=[L[j],L[i]]}else if(tr&&t.dataset.del!==undefined)D[tr.dataset.l].splice(+tr.dataset.i,1);else return;e.preventDefault();studioPanel(host,key,D,locked,items,redraw);redraw()}}
+ const det=(k,l,body)=>`<details data-k="${k}"${open.has(k)?' open':''}><summary>${l}</summary>${body}</details>`;
+ const move=`<button data-m="-1">▲</button><button data-m="1">▼</button>`;
+ const bius=x=>['b','i','u'].map(p=>`<label class="biu"><input type="checkbox" data-p="${p}"${x[p]?' checked':''}>${{b:'<b>B</b>',i:'<i>I</i>',u:'<u>U</u>'}[p]}</label>`).join('');
+ const color=(x,p,l)=>`<span class="clr">${l}<input type="color" data-p="${p}" value="${x[p]||(p==='bg'?'#ffffff':'#000000')}">${x[p]?`<button data-clear="${p}" title="لون التصميم">↺</button>`:''}</span>`;
+ const els=`<table class="ed">${D.els.map((x,i)=>`<tr data-l="els" data-i="${i}"><td>${E(x.label)}${x.id==='note'?`<input data-p="text" value="${E(x.text||'')}" placeholder="اكتب النص">`:''}</td><td><select data-p="pos">${POS.filter(p=>p[0]!=='end'||x.id==='signs').map(p=>`<option value="${p[0]}"${p[0]===x.pos?' selected':''}>${p[1]}</option>`).join('')}</select></td><td><input data-p="size" type="number" step="0.5" value="${+x.size||''}" placeholder="حجم"></td><td>${color(x,'color','')}</td><td>${bius(x)}</td><td>${move}</td></tr>`).join('')}</table>`;
+ const parts=`<table class="ed">${D.parts.map((x,i)=>`<tr data-l="parts" data-i="${i}"><td>${E(x.label)}</td><td><select data-p="font">${fontOpts(x.font,true)}</select></td><td><input data-p="size" type="number" step="0.5" value="${+x.size||''}" placeholder="حجم"></td><td>${color(x,'color','خط ')}</td><td>${color(x,'bg','خلفية ')}</td><td>${bius(x)}</td></tr>`).join('')}</table>`;
+ host.innerHTML=`<fieldset ${locked?'disabled':''}>${GROUPS_.map(([k,l,F])=>det(k,l,`<div class="grid">${F.concat(k==='g'?EXTRA[key]:[]).map(f).join('')}</div>`)).join('')}${det('els','الرأس والتذييل',els)}${det('parts','تنسيق أجزاء الجدول',parts)}${LISTS_[key].map(([k,l])=>det(k,l,`<table class="ed">${D[k].map((x,i)=>`<tr data-l="${k}" data-i="${i}"><td><input type="checkbox" data-p="show"${x.show?' checked':''}></td><td><input data-p="label" value="${E(x.label)}"></td><td><input data-p="w" type="number" value="${E(x.w??'')}" placeholder="${k==='blocks'?'%':'عرض مم'}"></td><td>${move}${x.blank?'<button data-del>✕</button>':''}</td></tr>`).join('')}</table>${k==='blocks'?'':`<button data-add="${k}">+ ${/rows$/.test(k)?'سطر':'عمود'} فارغ</button>`}`)).join('')}</fieldset>`;
+ const again=()=>studioPanel(host,key,D,locked,items,redraw);
+ host.onchange=e=>{const t=e.target,tr=t.closest('tr[data-l]');
+  if(t.dataset.f){const k=t.dataset.f,mm=t.dataset.t==='m';let v=t.type==='checkbox'?t.checked:t.type==='number'?+t.value*(mm&&cm?10:1):t.value;
+   if(k==='preset'){if(!v)return;D.mt=D.mb=D.ml=D.mr=MARGINS[v][1];again()}else{D[k==='fg_'?'fgap':k]=v;if(k==='unit')again()}}
+  else if(tr){const x=D[tr.dataset.l][tr.dataset.i],p=t.dataset.p;x[p]=t.type==='checkbox'?t.checked:p==='size'?+t.value||0:t.value;if(t.type==='color')again()}redraw()};
+ host.onclick=e=>{const t=e.target.closest('button'),tr=e.target.closest('tr[data-l]');if(!t)return;
+  if(t.dataset.add)D[t.dataset.add].push({id:'b'+Date.now(),label:'',show:true,w:'',blank:true});else if(tr&&t.dataset.clear)D[tr.dataset.l][tr.dataset.i][t.dataset.clear]='';
+  else if(tr&&t.dataset.m){const L=D[tr.dataset.l],i=+tr.dataset.i,j=i+ +t.dataset.m;if(j<0||j>=L.length)return e.preventDefault();[L[i],L[j]]=[L[j],L[i]]}else if(tr&&t.dataset.del!==undefined)D[tr.dataset.l].splice(+tr.dataset.i,1);else return;e.preventDefault();again();redraw()}}
 async function studioScreen(el,key,opt){let S=await api('x_studio',{report:key}),name=S.active,D=design(key,S.list[name]),X;
  el.innerHTML=`<div class="rs"><div class="bar rsf noprint">${opt.filters}</div><div class="bar noprint"><label>التصميم <select id="tp"></select></label><button id="pr" class="p">طباعة / PDF</button><button id="xl">Excel</button>${isAdmin()?'<button id="st">استوديو التصميم</button>':''}</div>
- <div class="bar stb noprint" hidden><button data-a="save" class="p">حفظ</button><button data-a="as">حفظ باسم…</button><button data-a="lock"></button><button data-a="reset">استعادة الأصلى</button><button data-a="del" class="d">حذف التصميم</button><input id="nn" placeholder="اسم تصميم جديد"></div><div class="stp noprint" hidden></div><p class="warn"></p><style></style><div class="pvw"><div class="sheet"></div></div></div>`;
+ <div class="bar stb noprint" hidden><button data-a="save" class="p">حفظ</button><button data-a="as">حفظ باسم…</button><button data-a="def">تعيين كافتراضى</button><button data-a="lock"></button><button data-a="reset">استعادة الأصلى</button><button data-a="del" class="d">حذف التصميم</button><input id="nn" placeholder="اسم تصميم جديد"></div><div class="stp noprint" hidden></div><p class="warn"></p><style></style><div class="bar noprint pvb"><label>المعاينة <select id="zm"><option value="fit">بعرض الشاشة</option><option value="1">100%</option><option value="1.5">150%</option><option value="0.5">50%</option></select></label><span id="pc"></span></div><div class="pvw"><div class="sheet"></div></div></div>`;
  const q=s=>el.querySelector(s),sheet=q('.sheet'),locked=()=>!!(S.list[name]||{}).locked;
- const draw=()=>{q('.rs>style').textContent=sheetCss(D);sheet.innerHTML=opt.html(X,D)};
+ const zoom=()=>{const v=q('#zm').value,w=paperSize(D)[0]*PXMM;sheet.style.zoom=v==='fit'?Math.min(1,(q('.pvw').clientWidth-18)/w):v};
+ const draw=()=>{if(!X||!el.isConnected)return;q('.rs>style').textContent=sheetCss(D);sheet.innerHTML=paginate(q('.rs'),opt.html(X,D),D,opt.when(X,D));q('#pc').textContent='عدد الصفحات: '+sheet.children.length;zoom()};
+ q('#zm').onchange=zoom;if(document.fonts){document.fonts.ready.then(draw);setTimeout(()=>document.fonts.ready.then(draw),900)}
  const panel=()=>{if(!q('.stp').hidden)studioPanel(q('.stp'),key,D,locked(),opt.items(X),draw)};
- const bar=()=>{q('#tp').innerHTML=['الأصلى',...Object.keys(S.list)].map(n=>`<option${n===name?' selected':''}>${E(n)}</option>`).join('');q('[data-a=lock]').textContent=locked()?'🔓 فتح القفل':'🔒 قفل التصميم'};
+ const bar=()=>{q('#tp').innerHTML=['الأصلى',...Object.keys(S.list)].map(n=>`<option value="${E(n)}"${n===name?' selected':''}>${E(n)}${n===S.active?' (افتراضى)':''}</option>`).join('');q('[data-a=lock]').textContent=locked()?'🔓 فتح القفل':'🔒 قفل التصميم'};
  const load=async()=>{X=await api(opt.op,opt.args(el));q('.warn').textContent=X.before?'التاريخ ده قبل تاريخ أرصدة أول المدة.':'';if(opt.after)opt.after(el,X);draw();panel()};
  const pick=async()=>{S=await api('x_studio',{report:key});if(name!=='الأصلى'&&!S.list[name])name='الأصلى';D=design(key,S.list[name]);bar();draw();panel()};
- q('.rsf').onchange=load;q('#tp').onchange=async e=>{name=e.target.value;D=design(key,S.list[name]);if(isAdmin())await api('save_studio',{report:key,name,use:true});await pick()};
- q('#pr').onclick=()=>printSheet(sheet.innerHTML,D);q('#xl').onclick=()=>sheetXlsx(sheet,D,opt.file(X));
+ q('.rsf').onchange=load;q('#tp').onchange=async e=>{name=e.target.value;D=design(key,S.list[name]);bar();draw();panel()};
+ q('#pr').onclick=()=>{draw();printSheet(sheet.innerHTML,D)};q('#xl').onclick=()=>sheetXlsx(xlsxSource(opt.html(X,D),D,opt.when(X,D)),D,opt.file(X));
  if(isAdmin()){q('#st').onclick=()=>{const h=!q('.stp').hidden;q('.stp').hidden=q('.stb').hidden=h;panel()};
   q('.stb').onclick=async e=>{const a=e.target.dataset.a;if(!a)return;const typed=q('#nn').value.trim();
    if(a==='reset'){if(!await ask('ترجع شكل التصميم للأصلى؟ (مش هيتحفظ غير لما تضغط حفظ)'))return;D=design(key);draw();return panel()}
    if(a==='as'){if(!typed)return msg('اكتب اسم التصميم الجديد',1);if(S.list[typed])return msg('الاسم موجود قبل كده',1);await api('save_studio',{report:key,name:typed,design:D});name=typed;q('#nn').value=''}
+   else if(a==='def')await api('save_studio',{report:key,name,use:true});
    else if(name==='الأصلى')return msg('التصميم الأصلى ثابت. اكتب اسم واضغط «حفظ باسم»',1);
    else if(a==='save')await api('save_studio',{report:key,name,design:D});
    else if(a==='lock')await api('save_studio',{report:key,name,lock:!locked()});
@@ -671,12 +790,12 @@ async function studioScreen(el,key,opt){let S=await api('x_studio',{report:key})
    msg('تم');await pick()}}
  bar();await load()}
 async function dailyRep(el){let d=curDate||today();
- await studioScreen(el,'daily',{op:'x_daily',filters:`<button id="pv">السابق</button><input type="date" id="rd" value="${d}"><button id="nx">التالي</button>`,args:e=>({date:e.querySelector('#rd').value||d}),html:dailyHtml,file:X=>'حركة يوم '+X.date,
+ await studioScreen(el,'daily',{op:'x_daily',filters:`<button id="pv">السابق</button><input type="date" id="rd" value="${d}"><button id="nx">التالي</button>`,args:e=>({date:e.querySelector('#rd').value||d}),html:dailyHtml,when:(X,D)=>dfmt(X.date,D),file:X=>'حركة يوم '+X.date,
   items:X=>({mats:matNames(X).map(n=>({id:n,label:n,show:true,w:''})),feeds:X.feed.map(r=>({id:String(r.id),label:r.name,show:true,w:''}))})});
  const i=el.querySelector('#rd'),go=x=>{i.value=x;i.dispatchEvent(new Event('change',{bubbles:true}))};el.querySelector('#pv').onclick=()=>go(stepDay(i.value,-1));el.querySelector('#nx').onclick=()=>go(stepDay(i.value,1))}
 async function addRep(el){const y=(curDate||today()).slice(0,4);
  await studioScreen(el,'adds',{op:'x_adds',filters:`من <input type="date" id="fa" value="${y}-01-01"> إلى <input type="date" id="fb" value="${y}-12-31"><select id="fc"><option value="">كل الإضافات (النوعين)</option><option value="prod">تدخل فى الرصيد والإنتاج</option><option value="sep">لا تدخل فى الرصيد</option></select><select id="fi"><option value="">كل الأصناف</option></select><select id="fo"><option value="">كل الشركات</option></select>`,
-  args:e=>({from:e.querySelector('#fa').value,to:e.querySelector('#fb').value,cls:e.querySelector('#fc').value,item:e.querySelector('#fi').value,company:e.querySelector('#fo').value}),html:addsHtml,file:X=>'حركة الإضافات '+X.from+' - '+X.to,items:()=>({}),
+  args:e=>({from:e.querySelector('#fa').value,to:e.querySelector('#fb').value,cls:e.querySelector('#fc').value,item:e.querySelector('#fi').value,company:e.querySelector('#fo').value}),html:addsHtml,when:(X,D)=>`من ${dfmt(X.from,D)} إلى ${dfmt(X.to,D)}`,file:X=>'حركة الإضافات '+X.from+' - '+X.to,items:()=>({}),
   after:(e,X)=>{for(const [id,L] of [['fi',X.items],['fo',X.companies]]){const s=e.querySelector('#'+id),v=s.value;if(!v){while(s.options.length>1)s.remove(1);L.forEach(n=>s.add(new Option(n)))}}}})}
 /* ===== التحويل والتسويات ===== */
 async function movesScreen(el){const d=curDate||today(),S=(await api('x_sep',{date:d})).filter(r=>r.bal||r.inc),C=await api('x_sepcfg'),edit=canEdit(),adm=isAdmin();
