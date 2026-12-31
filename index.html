@@ -35,6 +35,8 @@ input[type=date]::-webkit-calendar-picker-indicator,input[type=month]::-webkit-c
 .gdlg.paste[hidden]{display:none}.gdlg.paste tr.near input{background:#fed7aa;color:#000}
 .gdlg .wp input{width:18px;height:18px}
 @media print{.cpy,#wipebtn{display:none!important}}
+.wrap:has(.rs) #prn{display:none}.pvw{overflow:auto;background:#8884;padding:8px;border-radius:8px}.pvw .sheet{padding:3mm;box-shadow:0 2px 10px #0003}
+.rs .stp{border:1px solid #9aa8a4;border-radius:8px;padding:8px;margin:6px 0;max-height:46vh;overflow:auto}.rs fieldset{border:0;padding:0;margin:0}.rs summary{cursor:pointer;font-weight:700;padding:6px}.rs .ed td{padding:2px}.rs .ed input[type=number]{width:80px}
 </style><script>/* محرك الفرق والدمج - نفس الملف على الجهاز وعلى السيرفر */
 var CORE=(function(){
  var obj=function(v){return v!==null&&typeof v==='object'&&!Array.isArray(v)};
@@ -128,6 +130,7 @@ var CORE=(function(){
   exp:{t:TX.exp,af:'التكلفة والتقارير',f:[[/^txn\/exp-/,['rows']]]},
   cash:{t:TX.cash,af:'تقارير الحسابات',f:[[/^txn\/cash-/,['rows']]]},
   prod:{t:TX.prod,af:'رصيد العلف والخامات',f:[[/^txn\/prod-/,['rows']]]},
+  moves:{t:'التحويلات والتسويات',af:'رصيد المخزنين',f:[[/^txn\/adj-/,['rows']]]},
   plan:{t:'خطة الإنتاج واللوطات',af:'شاشة الخطة',f:[[/^app\/plan-/,['lots','free']]]},
   diesel:{t:'السولار',af:'تقرير السولار',f:[[/^app\/extra$/,['diesel']]]},
   costs:{t:'أسعار التكلفة',af:'التكلفة والربح',f:[[/^app\/extra$/,['costs']]]},
@@ -155,7 +158,7 @@ if(typeof module!=='undefined')module.exports=CORE;
 </script><script>/* طبقة العمل بدون إنترنت + المزامنة + مركز النظام */
 window.LOCAL=true;
 (()=>{
-const APPV='2.1-217f9f';
+const APPV='2.2-5aae4c';
 let CFG=null,base={},pending=[],view={},subs=[],S={auto:true,every:20,calm:false},meta={undo:[],redo:[],last:'',error:'',failed:0,conflicts:0,od:'',odErr:''},syncing=false,lastGroup=0,odDir=null,waiting=null,chain=Promise.resolve();
 const $1=(s,e=document)=>e.querySelector(s);
 const el=h=>{const t=document.createElement('template');t.innerHTML=h.trim();return t.content.firstElementChild};
@@ -404,7 +407,7 @@ function copy(text,done){const fallback=()=>{const a=document.createElement('tex
 addEventListener('keydown',e=>{const t=e.target;if(!(e.ctrlKey||e.metaKey)||e.code!=='KeyC'||!t.closest||!t.closest('tbody tr')||t.selectionStart!==t.selectionEnd)return;
  e.preventDefault();copy(rowText(t.closest('tr')).join('\t'),'اتنسخ الصف')},true);
 function copyTable(tb){const rows=[...tb.rows].filter(tr=>!(tr.parentElement.tagName==='THEAD'&&tr.rowIndex>0)).map(rowText).filter((r,i)=>i===0||r.slice(1).some(v=>v&&v!=='0'));copy(rows.map(r=>r.join('\t')).join('\r\n'),'اتنسخ الجدول ('+Math.max(0,rows.length-1)+' صف). الصقه فى Excel')}
-function copyButtons(){document.querySelectorAll('#app table').forEach(tb=>{const host=tb.closest('.box')||tb;if(tb.closest('.dp,.hl,[data-nodate]')||tb.rows.length<2||host.previousElementSibling?.classList.contains('cpy'))return;
+function copyButtons(){document.querySelectorAll('#app table').forEach(tb=>{const host=tb.closest('.box')||tb;if(tb.closest('.dp,.hl,.sheet,.stp,[data-nodate]')||tb.rows.length<2||host.previousElementSibling?.classList.contains('cpy'))return;
  const b=document.createElement('button');b.type='button';b.className='cpy noprint';b.textContent='نسخ الجدول';b.onclick=ev=>{ev.stopPropagation();copyTable(tb)};host.before(b)})}
 
 /* ===== لصق من Excel: معاينة ثم اعتماد بنفس فحص استيراد النموذج ===== */
@@ -452,6 +455,220 @@ function wipeButton(){if(typeof tab==='undefined'||tab!=='settings'||window.ROLE
 let t=null;
 addEventListener('DOMContentLoaded',()=>new MutationObserver(()=>{clearTimeout(t);t=setTimeout(()=>{copyButtons();pasteButtons();wipeButton()},80)}).observe(document.body,{childList:true,subtree:true}));
 })();
+</script><script>/* المخزنين والتسويات والإقفال السنوى وتقارير الحركة واستوديو التصميم. تصميم وتطوير | وائل جمال رفاعي */
+const SEP='منفصل';
+const inRecipe=m=>m==='البلاستيك'||DB.recipes.recipes.some(r=>+r.q[m]);
+const storeOf=(d,item,old)=>/منفصل/.test(d)?SEP:/[إا]نتاج/.test(d)?'إنتاج':old?(old.store||'إنتاج'):inRecipe(item)?'إنتاج':SEP;
+const adjRows=()=>(DB.txn.adj||[]).filter(r=>!r.deleted);
+const MOVES={xfer:'تحويل للإنتاج',issue:'صرف يدوى من المنفصل',adj:'تسوية مخزن الإنتاج',adjsep:'تسوية المخزن المنفصل'};
+/* حركة المخزن المنفصل بترتيب التاريخ من تاريخ الرصيد */
+function sepEvents(since){const ev=[];for(const r of DB.txn.add)if(!r.deleted&&r.store===SEP)ev.push({date:r.date,item:r.item,k:'inc',q:+r.qty||0});
+ for(const r of adjRows()){if(r.type==='xfer')ev.push({date:r.date,item:r.item,k:'xf',q:-r.qty});else if(r.type==='issue')ev.push({date:r.date,item:r.item,k:'iss',q:-r.qty});else if(r.type==='adjsep')ev.push({date:r.date,item:r.item,k:'adj',q:+r.qty})}
+ return ev.filter(e=>e.date>=since).sort((a,b)=>a.date.localeCompare(b.date)||(b.q>0)-(a.q>0))}
+function sepBal(a,b){const O=openFor(a),out={},at=m=>out[m]||(out[m]={name:m,open:(O.sep||{})[m]||0,inc:0,xf:0,iss:0,adj:0});
+ Object.keys(O.sep||{}).forEach(at);for(const e of sepEvents(O.date)){if(e.date>b)continue;const o=at(e.item);if(e.date<a)o.open+=e.q;else o[e.k]+=e.k==='xf'||e.k==='iss'?-e.q:e.q}
+ return Object.values(out).map(o=>({...o,bal:R3(o.open+o.inc-o.xf-o.iss+o.adj)}))}
+function sepCheck(item,from){const O=openFor(from);let b=(O.sep||{})[item]||0;for(const e of sepEvents(O.date))if(e.item===item){b=R3(b+e.q);need(b>=-0.0005||e.date<from,'الكمية أكبر من رصيد المخزن المنفصل فى '+e.date+' (العجز '+R3(-b)+' طن)')}}
+function saveMove(p,u){const t=p.type;need(MOVES[t],'اختار نوع الحركة');const date=dayv(p.date),item=String(p.item||'').trim();need(item,'اختار الصنف');
+ let qty=signed(p.qty);need(qty,'اكتب الكمية');if(t==='xfer'||t==='issue')need(qty>0,'الكمية لازم تكون موجبة');const note=String(p.note||'').trim();if(t==='adj'||t==='adjsep')need(note,'اكتب سبب التسوية');
+ const L=DB.txn.adj||(DB.txn.adj=[]),i=L.findIndex(x=>x.id===p.id),old=i>=0?L[i]:null,r={id:p.id||nextId(),date,type:t,item,qty,note};
+ if(old)L[i]=r;else L.push(r);if(t!=='adj')sepCheck(item,old&&old.date<date?old.date:date);log(u,MOVES[t],item+' '+qty+(old?' (تعديل)':''))}
+function delMove(p,u){const r=(DB.txn.adj||[]).find(x=>x.id===p.id);need(r,'السجل غير موجود');r.deleted=1;if(r.type!=='adj')sepCheck(r.item,r.date);log(u,'حذف '+MOVES[r.type],r.item+' '+r.qty)}
+/* ===== الإقفال السنوى ===== */
+function yearBook(y){const end=y+'-12-31',note='إقفال سنة '+y,mine=(DB.txn.adj||[]).filter(r=>!r.deleted&&r.note===note);mine.forEach(r=>r.deleted=1);
+ const R=period({from:end,to:end}),mat=R.mat.map(r=>({name:r.name,bal:R3(r.open+r.inc-r.use)})),sep=sepBal(end,end).map(r=>({name:r.name,bal:r.bal})),feed=R.feed.map(r=>({id:r.id,name:r.name,bal:R3(r.open+r.prod-r.sold)}));
+ mine.forEach(r=>r.deleted=0);return {mat:mat.filter(r=>r.bal||DB.recipes.materials.includes(r.name)),sep,feed,done:(DB.recipes.closes||[]).some(o=>o.date===(+y+1)+'-01-01')}}
+function yearClose(p,u){need(M.user.role==='admin','للمدير فقط');const y=String(p.year);need(/^20\d\d$/.test(y),'اختار السنة');const end=y+'-12-31',note='إقفال سنة '+y;
+ for(const r of adjRows())if(r.note===note)r.deleted=1;const B=yearBook(y),L=DB.txn.adj||(DB.txn.adj=[]),o={date:(+y+1)+'-01-01',mat:{},feed:{},sep:{}},diff=[];
+ const add=(type,item,qty)=>{L.push({id:nextId(),date:end,type,item,qty:R3(qty),note});diff.push(item+' '+R3(qty))};
+ for(const r of B.mat){const v=p.mat[r.name]===undefined||p.mat[r.name]===''?r.bal:signed(p.mat[r.name]);o.mat[r.name]=v;if(R3(v-r.bal))add('adj',r.name,v-r.bal)}
+ for(const r of B.sep){const v=p.sep[r.name]===undefined||p.sep[r.name]===''?r.bal:signed(p.sep[r.name]);need(v>=0,'رصيد المخزن المنفصل ماينفعش سالب: '+r.name);o.sep[r.name]=v;const d=R3(v-r.bal);if(d<0)add('issue',r.name,-d);else if(d)add('adjsep',r.name,d)}
+ for(const r of B.feed){const v=p.feed[r.id]===undefined||p.feed[r.id]===''?r.bal:signed(p.feed[r.id]);o.feed[r.id]=v;if(R3(v-r.bal))diff.push(r.name+' '+R3(v-r.bal))}
+ DB.recipes.closes=(DB.recipes.closes||[]).filter(c=>c.date!==o.date).concat(o);
+ const locks=new Set(DB.extra.locks||[]);for(let m=1;m<=12;m++)locks.add(y+'-'+String(m).padStart(2,'0'));DB.extra.locks=[...locks].sort();log(u,note,'فروق الجرد: '+(diff.join('، ')||'لا يوجد'))}
+/* ===== الخامات ===== */
+function renMat(p,u){need(M.user.role==='admin','للمدير فقط');const a=p.name,b=String(p.to||'').trim().replace(/\s+/g,' '),R=DB.recipes;need(R.materials.includes(a),'الخامة مش موجودة');need(a!=='البلاستيك','البلاستيك اسمه ثابت علشان حساب الشكاير');need(b,'اكتب الاسم الجديد');
+ need(!R.materials.includes(b)&&!['raw','add','adj'].some(k=>(DB.txn[k]||[]).some(r=>r.item===b)),'الاسم ده مستخدم قبل كده');
+ const mv=o=>{if(o&&Object.prototype.hasOwnProperty.call(o,a)){o[b]=o[a];delete o[a]}};
+ R.materials[R.materials.indexOf(a)]=b;R.recipes.forEach(r=>mv(r.q));[R.open,...(R.closes||[])].forEach(o=>{mv(o.mat);mv(o.sep)});mv(R.waste);mv(DB.extra.mins);mv((DB.extra.costs||{}).price);
+ for(const k of ['raw','add','adj'])for(const r of DB.txn[k]||[])if(r.item===a)r.item=b;
+ for(const k of ['rawItems','addItems'])if(DB.lists[k])DB.lists[k]=DB.lists[k].map(x=>x===a?b:x);for(const k in DB.lists.addDict||{})if(DB.lists.addDict[k]===a)DB.lists.addDict[k]=b;
+ log(u,'تعديل اسم خامة',a+' ← '+b)}
+function setWaste(p,u){need(M.user.role==='admin','للمدير فقط');const R=DB.recipes;need(R.materials.includes(p.name),'الخامة مش موجودة');const v=signed(p.value);need(v>=0&&v<100,'نسبة غير صحيحة');R.waste=R.waste||{};if(v)R.waste[p.name]=v;else delete R.waste[p.name];log(u,'نسبة هالك',p.name+' '+v+'%')}
+
+/* ===== التصميمات ===== */
+const ORDER=['ذرة صفراء','كسب فول صويا','جلوتين','فول فات','هاى فات','نخالة قمح','آحادي فوسفات','مسحوق بريمكس','مسحوق لايسين','مسحوق ميثايونين','كولين كلورايد','ثيرونين','حجر جيري','ملح طعام','انزيم الطاقة','مضاد سموم','بيكربونات صوديوم','منشط نمو','مضاد كوكسيديا','مضاد أكسدة','انزيم فياتيز','مضاد كولسترديا','محسن دهون','البلاستيك'];
+const STYLE={orient:'landscape',margin:6,font:'Cairo',fsize:8,hsize:8.5,tsize:14,headBg:'#ffc000',headFg:'#000000',border:'#000000',bw:1.4,bg:'#ffffff',fg:'#000000',zebra:'',align:'center',rowH:5.2,dec:1,tdec:3,zero:false,digits:'en',dfmt:'d/m/y',fit:true,logo:true,right:'محافظة أسيوط\nشركة السلام لعلف الدواجن',signs:'أمين المخزن | مدير الإنتاج | مدير الشركة'};
+const C_=(id,label)=>({id,label,show:true,w:''});
+const DEFS={
+ daily:{...STYLE,title:'بيان حركة الإنتاج والخامات والمنصرف عن يوم',perRow:12,showAll:false,
+  blocks:[{id:'mats',label:'جداول الخامات',show:true,w:100},{id:'feed',label:'بيان العلف الناتج والمنصرف',show:true,w:39},{id:'inRaw',label:'الوارد من الخامات',show:true,w:29},{id:'inAdd',label:'الوارد من الإضافات',show:true,w:29}],
+  mrows:[C_('open','رصيد سابق'),C_('inc','الوارد'),C_('total','الإجمالي'),C_('out','المنصرف'),C_('bal','الرصيد الباقي'),{id:'waste',label:'الهالك',show:false}],
+  frows:[C_('reg','رقم التسجيل'),C_('open','رصيد سابق'),C_('inc','الإنتاج'),C_('total','الإجمالي'),C_('out','المنصرف'),C_('bal','الرصيد الباقي')],
+  icols:[C_('item','إسم الصنف'),C_('qty','الكمية'),C_('company','إسم الشركة'),{id:'date',label:'التاريخ',show:false,w:''},{id:'inv',label:'رقم الفاتورة',show:false,w:''}],inRows:8,mats:[],feeds:[]},
+ adds:{...STYLE,orient:'landscape',fsize:8.5,title:'تقرير حركة الإضافات',dec:3,signs:'أمين المخزن | مدير الحسابات | مدير الشركة',
+  blocks:[{id:'moves',label:'الحركات',show:true,w:100},{id:'sum',label:'ملخص الأرصدة',show:true,w:100}],group:'item',
+  dcols:[C_('date','تاريخ الشراء'),C_('item','اسم الصنف'),C_('company','اسم الشركة'),C_('inv','رقم الفاتورة'),C_('qty','الكمية'),C_('unit','الوحدة'),C_('price','سعر الوحدة'),C_('value','إجمالي القيمة'),C_('type','نوع الحركة'),C_('cls','التصنيف'),{id:'note',label:'ملاحظات',show:false,w:''}],
+  scols:[C_('name','اسم الصنف'),C_('cls','التصنيف'),C_('open','الرصيد السابق'),C_('inc','الوارد'),C_('out','المنصرف'),C_('adj','التسويات'),C_('bal','الرصيد المتبقي')]}};
+const studio=k=>{const s=((DB.rcfg||{}).studio||{})[k]||{};return {list:s.list||{},active:s.active||'الأصلى'}};
+/* دمج التصميم المحفوظ مع الأصلى: أى خاصية أو عمود جديد يظهر من غير ما يضيع المحفوظ */
+function design(k,d){const base=clone(DEFS[k]),o={...base,...clone(d||{})};for(const key of ['blocks','mrows','frows','icols','dcols','scols'])if(base[key]){const have=o[key]||[];o[key]=have.concat(base[key].filter(x=>!have.some(y=>y.id===x.id)))}return o}
+function saveStudio(p,u){need(M.user.role==='admin','التصميم للمدير فقط');need(DEFS[p.report],'تقرير غير معروف');const name=String(p.name||'').trim();need(name&&name!=='الأصلى'||p.use,'اكتب اسم للتصميم');
+ const s=studio(p.report),list={...s.list};if(p.use){need(name==='الأصلى'||list[name],'التصميم غير موجود')}else if(p.remove){need(!(list[name]||{}).locked,'التصميم مقفول');delete list[name]}
+ else{if(p.lock!==undefined){need(list[name],'احفظ التصميم الأول');list[name]={...list[name],locked:!!p.lock}}else{need(!(list[name]||{}).locked,'التصميم مقفول، افتح القفل الأول');list[name]=p.design}}
+ DB.rcfg={...DB.rcfg,studio:{...(DB.rcfg||{}).studio,[p.report]:{list,active:p.remove?'الأصلى':name}}};log(u,'تصميم تقرير',name)}
+
+/* ===== البيانات ===== */
+function dailyData(p){const d=dayv(p.date),R=period({from:d,to:d}),row=R.row||{q:{},reg:{}},w=DB.recipes.waste||{};
+ const mats=R.mat.map(r=>{const a=r.adjm||0;return {name:r.name,open:R3(r.open),inc:R3(r.inc+a),total:R3(r.open+r.inc+a),out:R3(r.use+a),bal:R3(r.open+r.inc-r.use),waste:R3(r.use*(w[r.name]||0)/100)}});
+ const feed=R.feed.map(r=>({id:r.id,name:r.name,reg:regOn(row,r.id)||'',open:R3(r.open),inc:R3(r.prod),total:R3(r.open+r.prod),out:R3(r.sold),bal:R3(r.open+r.prod-r.sold)}));
+ const on=r=>!r.deleted&&r.date===d,f=r=>({item:r.item,qty:r.qty,company:r.company,date:r.date,inv:r.inv||''});
+ const inRaw=[...DB.txn.raw.filter(on),...DB.txn.add.filter(r=>on(r)&&r.store!==SEP)].map(f).concat(adjRows().filter(r=>r.date===d&&r.type==='xfer').map(r=>({item:r.item,qty:r.qty,company:'تحويل من المخزن المنفصل',date:d,inv:''})));
+ return {date:d,mats,feed,inRaw,inAdd:DB.txn.add.filter(r=>on(r)&&r.store===SEP).map(f),before:R.before}}
+function addsData(p){const a=dayv(p.from),b=dayv(p.to);need(a<=b,'الفترة غير صحيحة');const cls=p.cls||'',item=p.item||'',co=p.company||'',CL=s=>s===SEP?'لا تدخل فى الرصيد':'تدخل فى الرصيد والإنتاج';
+ const rows=DB.txn.add.filter(r=>!r.deleted&&r.date>=a&&r.date<=b).map(r=>({date:r.date,item:r.item,company:r.company,inv:r.inv||'',qty:+r.qty||0,unit:'طن',price:+r.price||0,value:R2((r.qty||0)*(r.price||0)),type:'وارد',st:r.store===SEP?SEP:'',note:''}));
+ for(const r of adjRows())if(r.date>=a&&r.date<=b){const s=r.type==='adj'?'':SEP;if(r.type==='adj'&&!(DB.lists.addItems||[]).includes(r.item)&&!DB.txn.add.some(x=>x.item===r.item))continue;rows.push({date:r.date,item:r.item,company:'',inv:'',qty:+r.qty,unit:'طن',price:'',value:'',type:MOVES[r.type],st:s,note:r.note})}
+ const ok=r=>(!item||r.item===item)&&(!co||r.company===co)&&(!cls||(cls==='sep')===(r.st===SEP));
+ const L=rows.filter(ok).map(r=>({...r,cls:CL(r.st)})).sort((x,y)=>x.date.localeCompare(y.date));
+ const prodNames=new Set(DB.txn.add.filter(r=>!r.deleted&&r.store!==SEP).map(r=>r.item)),sum=[];
+ if(cls!=='sep')for(const r of period({from:a,to:b}).mat)if(prodNames.has(r.name)&&(r.open||r.inc||r.use)){const adj=adjRows().filter(x=>x.type==='adj'&&x.item===r.name&&x.date>=a&&x.date<=b).reduce((s,x)=>s+ +x.qty,0);sum.push({name:r.name,cls:CL(''),open:R3(r.open),inc:R3(r.inc-adj),out:R3(r.use),adj:R3(adj),bal:R3(r.open+r.inc-r.use)})}
+ if(cls!=='prod')for(const r of sepBal(a,b))if(r.open||r.inc||r.xf||r.iss||r.adj)sum.push({name:r.name,cls:CL(SEP),open:R3(r.open),inc:r.inc,out:R3(r.xf+r.iss),adj:R3(r.adj),bal:r.bal});
+ return {from:a,to:b,rows:L,sum:sum.filter(r=>!item||r.name===item),items:[...new Set(rows.map(r=>r.item))],companies:[...new Set(rows.map(r=>r.company).filter(Boolean))]}}
+const XOPS={ren_mat:renMat,set_waste:setWaste,save_move:saveMove,del_move:delMove,year_close:yearClose,save_studio:saveStudio,
+ x_year:p=>yearBook(p.year),x_daily:dailyData,x_adds:addsData,x_studio:p=>studio(p.report),x_sep:p=>sepBal(p.date,p.date)};
+
+/* ===== العرض ===== */
+const E=v=>esc(String(v??''));
+const dg=(s,D)=>D.digits==='ar'?String(s).replace(/\d/g,d=>'٠١٢٣٤٥٦٧٨٩'[d]):String(s);
+const nf=(v,dec,D)=>v===''||v===undefined||v===null?'':!D.zero&&!R3(v)?'':dg((+v).toLocaleString('en',{maximumFractionDigits:dec}),D);
+function dfmt(s,D){if(!s)return '';const [y,m,d]=s.split('-'),w=new Date(s+'T12:00').toLocaleDateString('ar-EG',{weekday:'long'});return dg(D.dfmt==='y/m/d'?`${y}/${m}/${d}`:D.dfmt==='long'?`${w} ${+d}/${+m}/${y}`:`${+d} / ${+m} / ${y}`,D)}
+const tonkg=v=>{let t=Math.trunc(v),k=Math.round((v-t)*1e4)/10;if(Math.abs(k)>=1000){t+=Math.sign(k);k=0}return [t,k]};
+const shown=L=>L.filter(x=>x.show);
+/* ترتيب أصناف حسب التصميم */
+function arranged(saved,names,showAll,has){const known=saved.map(x=>x.id),all=saved.concat(names.filter(n=>!known.includes(n)).map(n=>({id:n,label:n,show:true,w:''})));
+ return all.filter(x=>x.show&&(x.blank||names.includes(x.id)&&(showAll||ORDER.includes(x.id)||has(x.id))))}
+const matNames=data=>{const n=data.mats.map(r=>r.name).filter(x=>x!=='وووووو');return ORDER.filter(x=>n.includes(x)).concat(n.filter(x=>!ORDER.includes(x)))};
+const wd=c=>c.w?` style="width:${+c.w}mm"`:'';
+function header(D,dateText){const logo=D.logo&&DB.logo&&DB.logo.data?`<img src="data:${DB.logo.type||'image/png'};base64,${DB.logo.data}" style="height:13mm">`:'';
+ return `<div class="hd"><div class="rt">${D.right.split('\n').map(E).join('<br>')}</div><h1>${E(D.title)} &nbsp; ${dateText}</h1><div class="lg">${logo}</div></div>`}
+const signs=D=>D.signs.trim()?`<div class="sg">${D.signs.split('|').map(s=>`<b>${E(s.trim())}</b>`).join('')}</div>`:'';
+function dailyHtml(X,D){const names=matNames(X),by=Object.fromEntries(X.mats.map(r=>[r.name,r]));
+ const cols=arranged(D.mats,names,D.showAll,n=>{const r=by[n];return r.open||r.inc||r.out||r.bal});const per=Math.max(1,+D.perRow||12);
+ const B={mats(){let h='';for(let i=0;i<cols.length;i+=per){const C=cols.slice(i,i+per);
+   h+=`<table class="mt"><tr><th class="lb" rowspan="2">البيـــــان</th>${C.map(c=>`<th colspan="2"${wd(c)}>${E(c.label)}</th>`).join('')}${'<th colspan="2" class="pad"></th>'.repeat(i?per-C.length:0)}</tr><tr>${C.map(()=>'<th>ك</th><th>طن</th>').join('')}${'<th class="pad"></th><th class="pad"></th>'.repeat(i?per-C.length:0)}</tr>
+   ${shown(D.mrows).map(row=>`<tr><td class="lb">${E(row.label)}</td>${C.map(c=>{const v=c.blank||row.blank?'':by[c.id][row.id];const [t,k]=v===''?['','']:tonkg(v);return `<td class="n">${nf(k,D.dec,D)}</td><td class="n">${nf(t,0,D)}</td>`}).join('')}${'<td class="pad"></td><td class="pad"></td>'.repeat(i?per-C.length:0)}</tr>`).join('')}</table>`}return h},
+  feed(){const fn=X.feed.map(r=>String(r.id)),f=Object.fromEntries(X.feed.map(r=>[String(r.id),r]));const known=D.feeds.map(x=>x.id),C=D.feeds.concat(fn.filter(i=>!known.includes(i)).map(i=>({id:i,label:f[i].name,show:true}))).filter(c=>c.show&&(c.blank||f[c.id]));
+   return `<div class="cap">بيان العلف الناتج والمنصرف</div><table class="fd"><tr><th class="lb">البيـــــان</th>${C.map(c=>`<th class="v"${wd(c)}><span>${E(c.label)}</span></th>`).join('')}</tr>${shown(D.frows).map(row=>`<tr><td class="lb">${E(row.label)}</td>${C.map(c=>{const v=c.blank||row.blank?'':f[c.id][row.id];return `<td class="n">${row.id==='reg'?dg(v,D):nf(v,D.tdec,D)}</td>`}).join('')}</tr>`).join('')}</table>`},
+  inRaw:()=>inTable('الوارد من الخامات',X.inRaw,D),inAdd:()=>inTable('الوارد من الإضافات',X.inAdd,D)};
+ return header(D,dfmt(X.date,D))+`<div class="bl">${shown(D.blocks).map(b=>`<div style="width:${Math.min(100,+b.w||100)}%">${B[b.id]()}</div>`).join('')}</div>`+signs(D)}
+function inTable(t,rows,D){const C=shown(D.icols),n=Math.max(+D.inRows||0,rows.length);
+ return `<div class="cap">${t}</div><table class="in"><tr>${C.map(c=>`<th${wd(c)}>${E(c.label)}</th>`).join('')}</tr>${Array.from({length:n},(_,i)=>{const r=rows[i];return `<tr>${C.map(c=>`<td class="${c.id==='qty'?'n':''}">${!r||c.blank?'':c.id==='qty'?nf(r.qty,D.tdec,D):c.id==='date'?dfmt(r.date,D):E(r[c.id])}</td>`).join('')}</tr>`}).join('')}</table>`}
+const cellOf=(r,c,D)=>c.blank?'':['qty','value','open','inc','out','adj','bal'].includes(c.id)?nf(r[c.id],c.id==='value'?2:D.dec,D):c.id==='price'?nf(r.price,2,D):c.id==='date'?dfmt(r.date,D):E(r[c.id]);
+const AGROUPS={'':'بدون تجميع',item:'الصنف',company:'الشركة',date:'التاريخ',cls:'التصنيف'};
+function addsHtml(X,D){const C=shown(D.dcols),S=shown(D.scols),th=L=>`<tr>${L.map(c=>`<th${wd(c)}>${E(c.label)}</th>`).join('')}</tr>`;
+ /* الإجمالى للوارد بس: التحويل والصرف مش شراء */
+ const tot=(L,label)=>{const inc=L.filter(r=>r.type==='وارد');return `<tr class="tt">${C.map((c,i)=>`<td class="n">${c.id==='qty'?nf(inc.reduce((s,r)=>s+r.qty,0),D.dec,D):c.id==='value'?nf(inc.reduce((s,r)=>s+(+r.value||0),0),2,D):i===0?label:''}</td>`).join('')}</tr>`};
+ const B={moves(){const g=D.group,keys=g?[...new Set(X.rows.map(r=>r[g]))]:[''];
+   return `<div class="cap">الحركات</div><table>${th(C)}${keys.map(k=>{const L=g?X.rows.filter(r=>r[g]===k):X.rows;return (g?`<tr class="gr"><td colspan="${C.length}">${E(AGROUPS[g])}: ${g==='date'?dfmt(k,D):E(k||'—')}</td></tr>`:'')+L.map(r=>`<tr>${C.map(c=>`<td>${cellOf(r,c,D)}</td>`).join('')}</tr>`).join('')+(g?tot(L,'وارد المجموعة'):'')}).join('')}${tot(X.rows,'إجمالى الوارد')}</table>`},
+  sum:()=>`<div class="cap">ملخص الأرصدة (طن)</div><table>${th(S)}${X.sum.map(r=>`<tr>${S.map(c=>`<td>${cellOf(r,c,D)}</td>`).join('')}</tr>`).join('')}</table>`};
+ return header(D,`من ${dfmt(X.from,D)} إلى ${dfmt(X.to,D)}`)+`<div class="bl">${shown(D.blocks).map(b=>`<div style="width:${Math.min(100,+b.w||100)}%">${B[b.id]()}</div>`).join('')}</div>`+signs(D)}
+function sheetCss(D){const w=D.orient==='portrait'?210:297;return `.sheet{width:${w-2*D.margin}mm;background:${D.bg};color:${D.fg};font-family:'${D.font}',Cairo,sans-serif;font-size:${D.fsize}pt;direction:rtl;margin:0 auto}
+.sheet .hd{display:flex;align-items:center;justify-content:space-between;gap:4mm;margin-bottom:2mm}.sheet .hd h1{font-size:${D.tsize}pt;margin:0;flex:1;text-align:center;color:inherit}.sheet .rt{font-weight:700;text-align:center;font-size:${+D.fsize+2}pt}.sheet .lg{min-width:20mm;text-align:left}
+.sheet .bl{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:2mm 0}.sheet .cap{text-align:center;font-weight:700;font-size:${+D.fsize+1.5}pt;margin:1mm 0}
+.sheet table{width:100%;border-collapse:collapse;table-layout:auto;margin:0 0 2mm;border:${D.bw*1.6}px solid ${D.border};background:${D.bg}}
+.sheet th,.sheet td{border:${D.bw}px solid ${D.border};padding:0 1px;height:${D.rowH}mm;text-align:${D.align};vertical-align:middle;position:static;color:${D.fg};line-height:1.25}
+.sheet th{background:${D.headBg};color:${D.headFg};font-size:${D.hsize}pt;font-weight:700}.sheet td.lb{font-weight:700;white-space:nowrap;font-size:${D.fsize-0.5}pt}.sheet th.lb{font-size:${+D.hsize+2}pt;width:19mm}.sheet td.n{direction:ltr;unicode-bidi:isolate}
+.sheet .mt{table-layout:fixed}.sheet .mt th.lb{width:21mm}.sheet th.pad,.sheet td.pad{background:none;border-color:transparent}
+.sheet th.v{height:20mm}.sheet th.v span{writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap}
+.sheet tr.tt td{font-weight:700;border-top-width:${D.bw*2}px}.sheet tr.gr td{font-weight:700;text-align:right;padding-inline-start:2mm}${D.zebra?`.sheet tr:nth-child(even) td{background:${D.zebra}}`:''}
+.sheet .sg{display:flex;justify-content:space-between;padding:3mm 12mm 6mm;font-size:${+D.fsize+3}pt}`}
+function printSheet(html,D){const f=document.createElement('iframe');f.style.cssText='position:fixed;width:0;height:0;border:0;left:-9999px';document.body.append(f);
+ const fonts=[...document.querySelectorAll('link[rel=stylesheet]')].map(l=>l.outerHTML).join('')+[...document.querySelectorAll('style')].filter(s=>s.textContent.includes('@font-face')).map(s=>s.textContent.match(/@font-face\s*{[^}]*}/g).join('')).map(t=>'<style>'+t+'</style>').join('');
+ const d=f.contentDocument,H=D.orient==='portrait'?297:210,W=D.orient==='portrait'?210:297;d.open();d.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">${fonts}<style>@page{size:A4 ${D.orient};margin:${D.margin}mm}body{margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}${sheetCss(D)}</style></head><body><div class="sheet">${html}</div></body></html>`);d.close();
+ const go=()=>{const s=d.querySelector('.sheet');if(D.fit){f.style.width=W+'mm';f.style.height=H+'mm';const room=(H-2*D.margin-1)*96/25.4,h=s.scrollHeight;if(h>room)s.style.zoom=room/h}f.contentWindow.focus();f.contentWindow.print();setTimeout(()=>f.remove(),60000)};
+ Promise.resolve(d.fonts&&d.fonts.ready).then(()=>setTimeout(go,250))}
+/* Excel بنفس العناوين والألوان والحدود. الجداول تحت بعض */
+function sheetXlsx(box,D,name){const col=n=>{let s='';while(n){const r=(n-1)%26;s=String.fromCharCode(65+r)+s;n=(n-1-r)/26}return s},hex=c=>'FF'+c.slice(1).toUpperCase(),grid=[],merges=[];let r=0,max=1;
+ const put=(y,x,v,s)=>{(grid[y]||(grid[y]=[]))[x]={v,s};max=Math.max(max,x+1)};
+ const line=(t,s,span)=>{put(r,0,t,s);if(span>1)merges.push('A'+(r+1)+':'+col(span)+(r+1));r++};
+ const width=Math.max(1,...[...box.querySelectorAll('table')].map(t=>[...t.rows[0].cells].reduce((n,c)=>n+c.colSpan,0)));
+ line(box.querySelector('.rt').innerText.replace(/\n/g,' - '),3,width);line(box.querySelector('h1').innerText,3,width);r++;
+ box.querySelectorAll('.bl>div').forEach(b=>{const cap=b.querySelector('.cap');if(cap)line(cap.innerText,3,width);
+  b.querySelectorAll('table').forEach(t=>{const used={};[...t.rows].forEach((tr,i)=>{let x=0;for(const c of tr.cells){while(used[(r+i)+','+x])x++;const v=c.textContent.trim(),num=v.replace(/,/g,'');
+      for(let a=0;a<c.rowSpan;a++)for(let z=0;z<c.colSpan;z++){used[(r+i+a)+','+(x+z)]=1;put(r+i+a,x+z,a||z?'':/^-?\d+(\.\d+)?$/.test(num)?Number(num):v,c.classList.contains('pad')?0:c.tagName==='TH'?2:1)}
+      if(c.rowSpan>1||c.colSpan>1)merges.push(col(x+1)+(r+i+1)+':'+col(x+c.colSpan)+(r+i+c.rowSpan));x+=c.colSpan}});r+=t.rows.length+1})});
+ const sg=box.querySelector('.sg');if(sg)[...sg.children].forEach((b,i,a)=>put(r,Math.floor(i*width/a.length),b.textContent,3));
+ const X=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+ const sheet=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0" rightToLeft="1"/></sheetViews><cols><col min="1" max="1" width="16" customWidth="1"/>${max>1?`<col min="2" max="${max}" width="${max>14?6.5:14}" customWidth="1"/>`:''}</cols><sheetData>${Array.from(grid,(row,y)=>row?`<row r="${y+1}">${Array.from(row,(c,x)=>{if(!c)return '';const ref=col(x+1)+(y+1);return typeof c.v==='number'?`<c r="${ref}" s="${c.s}"><v>${c.v}</v></c>`:`<c r="${ref}" s="${c.s}" t="inlineStr"><is><t xml:space="preserve">${X(c.v)}</t></is></c>`}).join('')}</row>`:'').join('')}</sheetData>${merges.length?`<mergeCells count="${merges.length}">${merges.map(m=>`<mergeCell ref="${m}"/>`).join('')}</mergeCells>`:''}<pageMargins left="0.2" right="0.2" top="0.2" bottom="0.2" header="0" footer="0"/><pageSetup paperSize="9" orientation="${D.orient}" fitToWidth="1" fitToHeight="0"/></worksheet>`;
+ const al='<alignment horizontal="center" vertical="center" wrapText="1"/>',br='<border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/><diagonal/></border>';
+ const styles=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="3"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><color rgb="${hex(D.headFg)}"/><name val="Arial"/></font><font><b/><sz val="13"/><name val="Arial"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="${hex(D.headBg)}"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>${br}</borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="4"><xf fontId="0" fillId="0" borderId="0"/><xf fontId="0" fillId="0" borderId="1" applyBorder="1" applyAlignment="1">${al}</xf><xf fontId="1" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">${al}</xf><xf fontId="2" fillId="0" borderId="0" applyFont="1" applyAlignment="1">${al}</xf></cellXfs></styleSheet>`;
+ saveBlob(new Blob([zip({'[Content_Types].xml':'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>',
+  '_rels/.rels':'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+  'xl/workbook.xml':'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="التقرير" sheetId="1" r:id="rId1"/></sheets></workbook>',
+  'xl/_rels/workbook.xml.rels':'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>',
+  'xl/worksheets/sheet1.xml':sheet,'xl/styles.xml':styles})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),name+'.xlsx')}
+
+/* ===== الاستوديو ===== */
+const FIELDS=[['title','عنوان التقرير','t'],['right','سطور الشركة','a'],['signs','التوقيعات (افصل بـ |)','t'],['logo','إظهار الشعار','c'],['orient','الورقة A4','s',[['landscape','بالعرض'],['portrait','بالطول']]],['margin','الهامش (مم)','n'],['fit','تصغير ليدخل فى صفحة واحدة','c'],['font','الخط','f'],['fsize','حجم الخط','n'],['hsize','خط العناوين','n'],['tsize','خط عنوان التقرير','n'],['rowH','ارتفاع الصف (مم)','n'],['align','المحاذاة','s',[['center','وسط'],['right','يمين'],['left','يسار']]],['headBg','خلفية العناوين','k'],['headFg','لون خط العناوين','k'],['fg','لون الخط','k'],['bg','خلفية التقرير','k'],['border','لون الحدود','k'],['bw','سمك الحدود','n'],['zebra','تظليل الصفوف (فاضى = بدون)','t'],['dec','كسور الكمية / الكيلو','n'],['tdec','كسور الأطنان','n'],['zero','إظهار الأصفار','c'],['digits','شكل الأرقام','s',[['en','123'],['ar','١٢٣']]],['dfmt','شكل التاريخ','s',[['d/m/y','31 / 12 / 2026'],['y/m/d','2026/12/31'],['long','الخميس 31/12/2026']]]];
+const EXTRA={daily:[['perRow','عدد الأصناف فى الجدول الواحد','n'],['showAll','إظهار كل الأصناف حتى من غير رصيد','c'],['inRows','سطور جداول الوارد','n']],adds:[['group','تجميع الحركات حسب','s',Object.entries(AGROUPS)]]};
+const LISTS_={daily:[['blocks','أماكن الجداول وعرضها %'],['mats','أعمدة الخامات'],['mrows','صفوف الخامات'],['feeds','أعمدة العلف'],['frows','صفوف العلف'],['icols','أعمدة جداول الوارد']],adds:[['blocks','أماكن الجداول وعرضها %'],['dcols','أعمدة الحركات'],['scols','أعمدة الملخص']]};
+function studioPanel(host,key,D,locked,items,redraw){
+ for(const [k] of LISTS_[key])if(items[k]){const have=D[k].map(x=>x.id);D[k]=D[k].concat(items[k].filter(x=>!have.includes(x.id)))}
+ const f=([k,l,t,o])=>`<label class="fl">${l}${t==='c'?`<input type="checkbox" data-f="${k}"${D[k]?' checked':''}>`:t==='a'?`<textarea data-f="${k}" rows="2">${E(D[k])}</textarea>`:t==='s'?`<select data-f="${k}">${o.map(x=>`<option value="${x[0]}"${x[0]===D[k]?' selected':''}>${x[1]}</option>`).join('')}</select>`:t==='f'?`<select data-f="${k}">${(typeof allFonts==='function'?allFonts():[['Cairo','القاهرة']]).map(x=>`<option value="${E(x[0])}"${x[0]===D[k]?' selected':''}>${E(x[1])}</option>`).join('')}</select>`:`<input data-f="${k}" type="${t==='k'?'color':t==='n'?'number':'text'}" step="0.1" value="${E(D[k])}">`}</label>`;
+ const open=new Set([...host.querySelectorAll('details[open]')].map(x=>x.dataset.k));
+ host.innerHTML=`<fieldset ${locked?'disabled':''}><details data-k="g"${open.has('g')?' open':''}><summary>الشكل والورق والأرقام</summary><div class="grid">${FIELDS.concat(EXTRA[key]).map(f).join('')}</div></details>${LISTS_[key].map(([k,l])=>`<details data-k="${k}"${open.has(k)?' open':''}><summary>${l}</summary><table class="ed">${D[k].map((x,i)=>`<tr data-l="${k}" data-i="${i}"><td><input type="checkbox" data-p="show"${x.show?' checked':''}></td><td><input data-p="label" value="${E(x.label)}"></td><td><input data-p="w" type="number" value="${E(x.w??'')}" placeholder="${k==='blocks'?'%':'عرض مم'}"></td><td><button data-m="-1">▲</button><button data-m="1">▼</button>${x.blank?'<button data-del>✕</button>':''}</td></tr>`).join('')}</table>${k==='blocks'?'':`<button data-add="${k}">+ ${/rows$/.test(k)?'سطر':'عمود'} فارغ</button>`}</details>`).join('')}</fieldset>`;
+ host.onchange=e=>{const t=e.target,tr=t.closest('tr[data-l]');if(t.dataset.f){const k=t.dataset.f;D[k]=t.type==='checkbox'?t.checked:t.type==='number'?+t.value:t.value}else if(tr){const x=D[tr.dataset.l][tr.dataset.i];x[t.dataset.p]=t.type==='checkbox'?t.checked:t.value}redraw()};
+ host.onclick=e=>{const t=e.target,tr=t.closest('tr[data-l]');if(t.dataset.add){D[t.dataset.add].push({id:'b'+Date.now(),label:'',show:true,w:'',blank:true})}else if(tr&&t.dataset.m){const L=D[tr.dataset.l],i=+tr.dataset.i,j=i+ +t.dataset.m;if(j<0||j>=L.length)return;[L[i],L[j]]=[L[j],L[i]]}else if(tr&&t.dataset.del!==undefined)D[tr.dataset.l].splice(+tr.dataset.i,1);else return;e.preventDefault();studioPanel(host,key,D,locked,items,redraw);redraw()}}
+async function studioScreen(el,key,opt){let S=await api('x_studio',{report:key}),name=S.active,D=design(key,S.list[name]),X;
+ el.innerHTML=`<div class="rs"><div class="bar rsf noprint">${opt.filters}</div><div class="bar noprint"><label>التصميم <select id="tp"></select></label><button id="pr" class="p">طباعة / PDF</button><button id="xl">Excel</button>${isAdmin()?'<button id="st">استوديو التصميم</button>':''}</div>
+ <div class="bar stb noprint" hidden><button data-a="save" class="p">حفظ</button><button data-a="as">حفظ باسم…</button><button data-a="lock"></button><button data-a="reset">استعادة الأصلى</button><button data-a="del" class="d">حذف التصميم</button><input id="nn" placeholder="اسم تصميم جديد"></div><div class="stp noprint" hidden></div><p class="warn"></p><style></style><div class="pvw"><div class="sheet"></div></div></div>`;
+ const q=s=>el.querySelector(s),sheet=q('.sheet'),locked=()=>!!(S.list[name]||{}).locked;
+ const draw=()=>{q('.rs>style').textContent=sheetCss(D);sheet.innerHTML=opt.html(X,D)};
+ const panel=()=>{if(!q('.stp').hidden)studioPanel(q('.stp'),key,D,locked(),opt.items(X),draw)};
+ const bar=()=>{q('#tp').innerHTML=['الأصلى',...Object.keys(S.list)].map(n=>`<option${n===name?' selected':''}>${E(n)}</option>`).join('');q('[data-a=lock]').textContent=locked()?'🔓 فتح القفل':'🔒 قفل التصميم'};
+ const load=async()=>{X=await api(opt.op,opt.args(el));q('.warn').textContent=X.before?'التاريخ ده قبل تاريخ أرصدة أول المدة.':'';if(opt.after)opt.after(el,X);draw();panel()};
+ const pick=async()=>{S=await api('x_studio',{report:key});if(name!=='الأصلى'&&!S.list[name])name='الأصلى';D=design(key,S.list[name]);bar();draw();panel()};
+ q('.rsf').onchange=load;q('#tp').onchange=async e=>{name=e.target.value;D=design(key,S.list[name]);if(isAdmin())await api('save_studio',{report:key,name,use:true});await pick()};
+ q('#pr').onclick=()=>printSheet(sheet.innerHTML,D);q('#xl').onclick=()=>sheetXlsx(sheet,D,opt.file(X));
+ if(isAdmin()){q('#st').onclick=()=>{const h=!q('.stp').hidden;q('.stp').hidden=q('.stb').hidden=h;panel()};
+  q('.stb').onclick=async e=>{const a=e.target.dataset.a;if(!a)return;const typed=q('#nn').value.trim();
+   if(a==='reset'){if(!await ask('ترجع شكل التصميم للأصلى؟ (مش هيتحفظ غير لما تضغط حفظ)'))return;D=design(key);draw();return panel()}
+   if(a==='as'){if(!typed)return msg('اكتب اسم التصميم الجديد',1);if(S.list[typed])return msg('الاسم موجود قبل كده',1);await api('save_studio',{report:key,name:typed,design:D});name=typed;q('#nn').value=''}
+   else if(name==='الأصلى')return msg('التصميم الأصلى ثابت. اكتب اسم واضغط «حفظ باسم»',1);
+   else if(a==='save')await api('save_studio',{report:key,name,design:D});
+   else if(a==='lock')await api('save_studio',{report:key,name,lock:!locked()});
+   else if(a==='del'){if(!await ask('حذف التصميم «'+name+'»؟'))return;await api('save_studio',{report:key,name,remove:true});name='الأصلى'}
+   msg('تم');await pick()}}
+ bar();await load()}
+async function dailyRep(el){let d=curDate||today();
+ await studioScreen(el,'daily',{op:'x_daily',filters:`<button id="pv">السابق</button><input type="date" id="rd" value="${d}"><button id="nx">التالي</button>`,args:e=>({date:e.querySelector('#rd').value||d}),html:dailyHtml,file:X=>'حركة يوم '+X.date,
+  items:X=>({mats:matNames(X).map(n=>({id:n,label:n,show:true,w:''})),feeds:X.feed.map(r=>({id:String(r.id),label:r.name,show:true,w:''}))})});
+ const i=el.querySelector('#rd'),go=x=>{i.value=x;i.dispatchEvent(new Event('change',{bubbles:true}))};el.querySelector('#pv').onclick=()=>go(stepDay(i.value,-1));el.querySelector('#nx').onclick=()=>go(stepDay(i.value,1))}
+async function addRep(el){const y=(curDate||today()).slice(0,4);
+ await studioScreen(el,'adds',{op:'x_adds',filters:`من <input type="date" id="fa" value="${y}-01-01"> إلى <input type="date" id="fb" value="${y}-12-31"><select id="fc"><option value="">كل الإضافات (النوعين)</option><option value="prod">تدخل فى الرصيد والإنتاج</option><option value="sep">لا تدخل فى الرصيد</option></select><select id="fi"><option value="">كل الأصناف</option></select><select id="fo"><option value="">كل الشركات</option></select>`,
+  args:e=>({from:e.querySelector('#fa').value,to:e.querySelector('#fb').value,cls:e.querySelector('#fc').value,item:e.querySelector('#fi').value,company:e.querySelector('#fo').value}),html:addsHtml,file:X=>'حركة الإضافات '+X.from+' - '+X.to,items:()=>({}),
+  after:(e,X)=>{for(const [id,L] of [['fi',X.items],['fo',X.companies]]){const s=e.querySelector('#'+id),v=s.value;if(!v){while(s.options.length>1)s.remove(1);L.forEach(n=>s.add(new Option(n)))}}}})}
+/* ===== التحويل والتسويات ===== */
+async function movesScreen(el){const d=curDate||today(),S=(await api('x_sep',{date:d})).filter(r=>r.bal||r.inc),edit=canEdit();
+ const names=[...new Set([...RECIPES.materials,...S.map(r=>r.name),...DB.txn.add.map(r=>r.item)])],L=[...adjRows()].sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id);
+ el.innerHTML=`${head('المخزن المنفصل والتسويات')}<h3>رصيد المخزن المنفصل حتى ${d}</h3><div class="box list"><table><tr><th>الصنف</th><th>الرصيد (طن)</th>${edit?'<th class="noprint"></th>':''}</tr>${S.map(r=>`<tr><td>${E(r.name)}</td><td>${r.bal}</td>${edit?`<td class="noprint"><button data-t="${E(r.name)}" data-q="${r.bal}">تحويل</button></td>`:''}</tr>`).join('')||'<tr><td colspan="3">مفيش رصيد فى المخزن المنفصل</td></tr>'}</table></div>
+ ${edit?`<h3 id="mt">حركة جديدة</h3><form class="box bar" style="padding:10px"><label class="fl">النوع<select name="type">${Object.entries(MOVES).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label><label class="fl">التاريخ<input name="date" type="date" value="${d}"></label><label class="fl">الصنف<input name="item" list="mil" required></label><label class="fl">الكمية (طن)<input name="qty" inputmode="decimal" size="10" required></label><button type="button" id="all">كل الرصيد</button><label class="fl">السبب / ملاحظات<input name="note" size="30"></label><button class="p">حفظ</button></form><p>التسوية: اكتب الكمية موجبة للزيادة، وبالسالب للنقص.</p><datalist id="mil">${names.map(n=>`<option value="${E(n)}">`).join('')}</datalist>`:''}
+ <h3>الحركات المسجلة</h3><div class="box list"><table><tr><th>التاريخ</th><th>النوع</th><th>الصنف</th><th>الكمية</th><th>السبب</th>${edit?'<th class="noprint"></th>':''}</tr>${L.map(r=>`<tr data-id="${r.id}"><td>${r.date}</td><td>${MOVES[r.type]}</td><td>${E(r.item)}</td><td><bdi dir="ltr">${r.qty}</bdi></td><td>${E(r.note)}</td>${edit?'<td class="noprint"><button data-e>تعديل</button> <button class="d" data-x>حذف</button></td>':''}</tr>`).join('')}</table></div>`;
+ if(!edit)return;const f=el.querySelector('form');let id=0;
+ el.querySelector('#all').onclick=()=>{const r=S.find(x=>x.name===f.item.value);if(!r)return msg('اختار صنف له رصيد فى المخزن المنفصل',1);f.qty.value=r.bal};
+ el.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{f.type.value='xfer';f.item.value=b.dataset.t;f.qty.value=b.dataset.q;f.scrollIntoView({block:'center'});f.qty.focus()});
+ f.onsubmit=async e=>{e.preventDefault();try{await api('save_move',{id,type:f.type.value,date:f.date.value,item:f.item.value,qty:f.qty.value,note:f.note.value})}catch(_){return}msg('تم الحفظ');show('movesScreen')};
+ el.querySelectorAll('tr[data-id]').forEach(tr=>{const r=L.find(x=>x.id==tr.dataset.id);tr.querySelector('[data-e]').onclick=()=>{id=r.id;el.querySelector('#mt').textContent='تعديل حركة';for(const k of ['type','date','item','qty','note'])f[k].value=r[k];f.scrollIntoView({block:'center'})};
+  tr.querySelector('[data-x]').onclick=async()=>{if(!await ask('حذف الحركة؟'))return;try{await api('del_move',{id:r.id})}catch(_){return}show('movesScreen')}})}
+/* ===== شاشة الإقفال السنوى ===== */
+async function yearScreen(el){let y=(curDate||today()).slice(0,4);
+ el.innerHTML=`${head('الإقفال السنوى')}<div class="bar">السنة <input id="yy" inputmode="numeric" size="6" value="${y}"><button id="sh" class="p">عرض أرصدة 31/12</button></div><div id="yb"></div>`;
+ const q=s=>el.querySelector(s);
+ q('#sh').onclick=async()=>{y=q('#yy').value.trim();if(!/^20\d\d$/.test(y))return msg('اكتب السنة',1);const B=await api('x_year',{year:y});
+  const t=(title,L,a,k)=>`<h3>${title}</h3><div class="box list"><table><tr><th>الصنف</th><th>الرصيد الدفترى</th><th>الرصيد الفعلى (جرد)</th></tr>${L.map(r=>`<tr><td>${E(r.name)}</td><td>${r.bal}</td><td><input inputmode="decimal" ${a}="${E(r[k])}" placeholder="${r.bal}"></td></tr>`).join('')}</table></div>`;
+  q('#yb').innerHTML=(B.done?'<p class="warn">السنة دى اتقفلت قبل كده. الإقفال تانى هيبدل الأرصدة المرحلة (افتح قفل ديسمبر من «إقفال الشهر» الأول).</p>':'')+`<p>اكتب الرصيد الفعلى للى اتجرد بس. الخانة الفاضية = الرصيد الدفترى.</p>${t('الخامات وإضافات الإنتاج والبلاستيك',B.mat,'data-m','name')}${t('المخزن المنفصل',B.sep,'data-s','name')}${t('العلف التام',B.feed,'data-f','id')}<button class="p" id="go">إقفال سنة ${y} وترحيل الأرصدة</button>`;
+  q('#go').onclick=async()=>{if(!await ask('إقفال سنة '+y+'؟ الأرصدة هتترحل رصيد أول مدة '+(+y+1)+' وشهور '+y+' هتتقفل للقراءة.'))return;const g=a=>Object.fromEntries([...el.querySelectorAll('['+a+']')].map(i=>[i.getAttribute(a),i.value.trim()]));
+   try{await api('year_close',{year:y,mat:g('data-m'),sep:g('data-s'),feed:g('data-f')})}catch(_){return}msg('تم الإقفال والترحيل');show('yearScreen')}}}
 </script>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>برنامج مبيعات العلف</title><meta name="claude:search" content="برنامج مبيعات علف بواجهة عربية: يومية المبيعات حسب العملاء والأصناف، مبيعات السايب، العملاء، التقارير ولوحة التحكم. تعمل على الكمبيوتر والموبايل."><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700&family=Readex+Pro:wght@400;700&family=Tajawal:wght@400;700&display=swap" rel="stylesheet">
 <style>
@@ -547,13 +764,13 @@ const canEdit=()=>M.user.role!='view', isAdmin=()=>M.user.role=='admin';
 async function load(){M=await api('meta');const s=M.settings;document.documentElement.style.setProperty('--c',s.color);document.documentElement.style.setProperty('--f',s.font);applyUI();document.title=s.title;
  $('#cust').innerHTML=M.customers.filter(c=>c.active).map(c=>`<option value="${esc(c.name)}">`).join('')}
 async function show(t){const [bs,si]=String(t).split('~');if(si!==undefined){curSec[bs]=+si;if(bs===tab&&SUBS[bs]&&$('main')){applySec();markNav();impBar();return}}t=bs;if(dirty&&!await ask('فيه تعديلات لم تحفظ. تسيبها؟'))return;dirty=false;tab=t;RC=await api('report_cfg');await loadUI();const s=M.settings;
- const tabs={homeScreen:'الرئيسية',day:'اليومية',loose:'السايب',rawScreen:'خامات',addScreen:'إضافات',expScreen:'مصروفات',cashScreen:'نقدية',moveScreen:'حركة',planScreen:'الخطة',prodReport:'تقرير الإنتاج',recipeScreen:'التركيبات',...(isAdmin()?{prodsScreen:'المنتجات'}:{}),drawScreen:'المسحوبات',invScreen:'دفترة',totalScreen:'إجمالى المبيعات',priceScreen:'الأسعار',fuelScreen:'السولار',closeScreen:'إقفال الشهر',archiveScreen:'الأرشيف',guideScreen:'الدليل',customers:'العملاء',reports:'التقارير',...(isAdmin()?{costScreen:'التكلفة والربح',payScreen:'المرتبات',reportScreen:'شكل التقارير',uiScreen:'إعدادات المظهر',customScreen:'التحكم',settings:'لوحة التحكم'}:{})};
+ const tabs={homeScreen:'الرئيسية',day:'اليومية',loose:'السايب',rawScreen:'خامات',addScreen:'إضافات',expScreen:'مصروفات',cashScreen:'نقدية',moveScreen:'حركة',movesScreen:'المخزن المنفصل والتسويات',dailyRep:'تقرير الحركة اليومية',addRep:'تقرير حركة الإضافات',...(isAdmin()?{yearScreen:'الإقفال السنوى'}:{}),planScreen:'الخطة',prodReport:'تقرير الإنتاج',recipeScreen:'التركيبات',...(isAdmin()?{prodsScreen:'المنتجات'}:{}),drawScreen:'المسحوبات',invScreen:'دفترة',totalScreen:'إجمالى المبيعات',priceScreen:'الأسعار',fuelScreen:'السولار',closeScreen:'إقفال الشهر',archiveScreen:'الأرشيف',guideScreen:'الدليل',customers:'العملاء',reports:'التقارير',...(isAdmin()?{costScreen:'التكلفة والربح',payScreen:'المرتبات',reportScreen:'شكل التقارير',uiScreen:'إعدادات المظهر',customScreen:'التحكم',settings:'لوحة التحكم'}:{})};
  $('#app').innerHTML=shell(tabs,t,s);
  $$('header [data-t]').forEach(b=>b.onclick=()=>show(b.dataset.t));
  
  watchSec();
  impBar();
- await ({prodsScreen,day,loose,customers,reports,settings,rawScreen,addScreen,expScreen,cashScreen,moveScreen,planScreen,prodReport,recipeScreen,drawScreen,invScreen,totalScreen,priceScreen,fuelScreen,homeScreen,closeScreen,costScreen,payScreen,archiveScreen,customScreen,guideScreen,reportScreen,uiScreen})[t]($('main'));applySec()}
+ await ({prodsScreen,day,loose,customers,reports,settings,rawScreen,addScreen,expScreen,cashScreen,moveScreen,planScreen,prodReport,recipeScreen,drawScreen,invScreen,totalScreen,priceScreen,fuelScreen,homeScreen,closeScreen,costScreen,payScreen,archiveScreen,customScreen,guideScreen,reportScreen,uiScreen,dailyRep:window.dailyRep,addRep:window.addRep,movesScreen:window.movesScreen,yearScreen:window.yearScreen})[t]($('main'));applySec()}
 
 /* ===== ملف Excel ===== */
 const CRC=Array.from({length:256},(_,n)=>{for(let k=0;k<8;k++)n=n&1?0xEDB88320^(n>>>1):n>>>1;return n>>>0});
@@ -702,19 +919,19 @@ const sortedItems=()=>[...DB.items].sort((a,b)=>a.pos-b.pos||a.id-b.id);
 
 function fromDocs(docs){const c=clone(docs['app/config']),days=Object.keys(docs).filter(k=>k.startsWith('days/')).sort();
  return {items:c.items,customers:c.customers,holidays:c.holidays||[],settings:Object.assign({},DEFAULTS,c.settings),
-  prices:clone((docs['app/prices']||{}).prices||{}),audit:clone((docs['app/audit']||{}).entries||[]),lists:clone(docs['app/lists']||{}),ui:clone(docs['app/ui']||{}),fontDocs:Object.fromEntries(Object.keys(docs).filter(p=>/^app\/font-/.test(p)).map(p=>[p,clone(docs[p])])),rcfg:clone(docs['app/report']||{}),logo:clone(docs['app/logo']||{}),plan:Object.fromEntries(Object.keys(docs).filter(p=>/^app\/plan-/.test(p)).map(p=>[p.slice(4),clone(docs[p])])),pay:Object.fromEntries(Object.keys(docs).filter(p=>/^app\/pay/.test(p)).map(p=>[p.slice(4),clone(docs[p])])),extra:clone(docs['app/extra']||{}),recipes:clone(docs['app/recipes']||null),txn:Object.fromEntries(['raw','add','exp','cash','prod'].map(k=>[k,Object.keys(docs).filter(p=>p.startsWith('txn/'+k+'-')).sort().flatMap(p=>clone(docs[p].rows))])),lines:days.flatMap(k=>clone(docs[k].lines))}}
+  prices:clone((docs['app/prices']||{}).prices||{}),audit:clone((docs['app/audit']||{}).entries||[]),lists:clone(docs['app/lists']||{}),ui:clone(docs['app/ui']||{}),fontDocs:Object.fromEntries(Object.keys(docs).filter(p=>/^app\/font-/.test(p)).map(p=>[p,clone(docs[p])])),rcfg:clone(docs['app/report']||{}),logo:clone(docs['app/logo']||{}),plan:Object.fromEntries(Object.keys(docs).filter(p=>/^app\/plan-/.test(p)).map(p=>[p.slice(4),clone(docs[p])])),pay:Object.fromEntries(Object.keys(docs).filter(p=>/^app\/pay/.test(p)).map(p=>[p.slice(4),clone(docs[p])])),extra:clone(docs['app/extra']||{}),recipes:clone(docs['app/recipes']||null),txn:Object.fromEntries(['raw','add','exp','cash','prod','adj'].map(k=>[k,Object.keys(docs).filter(p=>p.startsWith('txn/'+k+'-')).sort().flatMap(p=>clone(docs[p].rows))])),lines:days.flatMap(k=>clone(docs[k].lines))}}
 function toDocs(){const o={'app/config':{items:DB.items,customers:DB.customers,holidays:DB.holidays,settings:DB.settings},'app/prices':{prices:DB.prices},'app/audit':{entries:DB.audit},'app/lists':DB.lists};if(DB.recipes)o['app/recipes']=DB.recipes;if(DB.ui&&Object.keys(DB.ui).length)o['app/ui']=DB.ui;Object.assign(o,DB.fontDocs||{});if(DB.rcfg&&Object.keys(DB.rcfg).length)o['app/report']=DB.rcfg;if(DB.logo&&Object.keys(DB.logo).length)o['app/logo']=DB.logo;for(const k in DB.pay)o['app/'+k]=DB.pay[k];for(const k in DB.plan||{})o['app/'+k]=DB.plan[k];if(Object.keys(DB.extra).length)o['app/extra']=DB.extra;
  for(const k in DB.txn)for(const r of DB.txn[k]){const p='txn/'+k+'-'+r.date.slice(0,7);(o[p]||(o[p]={rows:[]})).rows.push(r)}
  for(const l of DB.lines)(o['days/'+l.date]||(o['days/'+l.date]={lines:[]})).lines.push(l);return o}
 
-const READ=['meta','day','loose','report','admin','download','txn','period','prod','sales','home','close_info','cost','pay','table','year','report_cfg','ui','plan_view','plan_day'];
+const READ=['meta','day','loose','report','admin','download','txn','period','prod','sales','home','close_info','cost','pay','table','year','report_cfg','ui','plan_view','plan_day','x_year','x_daily','x_adds','x_studio','x_sep'];
 let queue=Promise.resolve();
 function api(n,p={}){const run=queue.then(()=>call(n,p));queue=run.catch(()=>{});return run.catch(e=>{msg(e instanceof Fail?e.message:'تعذر الحفظ، تأكد من الإنترنت وجرب تانى'+(e&&e.code?' ('+e.code+')':''),1);throw e})}
 async function call(n,p){
  DB=fromDocs(REMOTE);LISTS=DB.lists;RECIPES=DB.recipes;const before=toDocs(),old={};for(const k in before)old[k]=stable(before[k]);
  const out=handle(n,p);
  if(READ.includes(n))return out;
- if(n!=='clear_trial'&&n!=='import_file'){const m=lockedChange(toDocs(),old);need(!m,'شهر '+m+' مقفول. افتحه من تبويب إقفال الشهر لو محتاج تعدل.')}
+ if(n!=='clear_trial'&&n!=='import_file'&&n!=='ren_mat'){const m=lockedChange(toDocs(),old);need(!m,'شهر '+m+' مقفول. افتحه من تبويب إقفال الشهر لو محتاج تعدل.')}
  try{const after=toDocs();
   /* الأيام الأول، وبعدها القوائم */
   const keys=[...new Set([...Object.keys(after),...Object.keys(REMOTE)])].sort((a,b)=>(a.startsWith('app/')-b.startsWith('app/')));
@@ -765,7 +982,7 @@ function handle(n,p){const u={name:'المالك'};
  if(n==='save_prod')return saveProd(p,u);
  if(n==='save_recipe')return saveRecipe(p,u);
  if(n==='del_recipe')return delRecipe(p,u);
- if(n==='save_mat')return saveMat(p,u);
+ if(XOPS[n])return XOPS[n](p,u);if(n==='save_mat')return saveMat(p,u);if(n==='del_mat')return delMat(p,u);
  if(n==='save_open')return saveOpen(p,u);
  if(n==='txn')return txnRows(p.kind,dayv(p.from),dayv(p.to));
  if(n==='save_txn')return saveTxn(p,u);
@@ -854,13 +1071,13 @@ function addShort(r){if(/ملح طعام/.test(r.item))return 'شركه السل
 
 const net=r=>{const g=R2(r.value+(r.vat||0));return {gross:g,net:R2(r.value+(r.vat||0)-(r.wht||0))}};
 const KINDS={
- raw:{title:'خامات',list:'rawItems',f:[['date','التاريخ','date'],['company','الشركة','co'],['item','الصنف','item'],['qty','الكمية (طن)','n'],['price','سعر الطن','n']],
+ raw:{title:'خامات',list:'rawItems',f:[['date','التاريخ','date'],['company','الشركة','co'],['item','الصنف','item'],['qty','الكمية (طن)','n'],['price','سعر الطن','n'],['inv','رقم الفاتورة','t']],
   calc:r=>({value:R2((r.qty||0)*(r.price||0)),desc:qtyText(r,' و'),co:short(r.company)}),
-  cols:[['date','التاريخ'],['company','الشركة'],['item','الصنف'],['qty','الكمية',1],['price','السعر',2],['value','الإجمالى',2],['desc','الوصف'],['co','الشركه']],
+  cols:[['date','التاريخ'],['company','الشركة'],['inv','الفاتورة'],['item','الصنف'],['qty','الكمية',1],['price','السعر',2],['value','الإجمالى',2],['desc','الوصف'],['co','الشركه']],
   sum:['qty','value'],group:[['company','الشركة'],['item','الصنف']]},
- add:{title:'إضافات',list:'addItems',f:[['date','التاريخ','date'],['company','الشركة','co'],['item','الصنف','item'],['qty','الكمية (طن)','n'],['price','سعر الطن','n'],['vat','ق.م','n'],['wht','خصم 1%','n']],
-  calc:r=>{const value=R2((r.qty||0)*(r.price||0)),x=net({...r,value});return {value,gross:x.gross,net:x.net,desc:qtyText(r,' و '),co:addShort(r)}},
-  cols:[['date','التاريخ'],['company','الشركة'],['item','الصنف'],['qty','الكمية',1],['price','سعر الطن',2],['value','القيمة',2],['vat','ق.م',2],['gross','اجمالى',2],['wht','1%',2],['net','الصافى',2],['desc','البيان'],['co','الشركه']],
+ add:{title:'إضافات',list:'addItems',f:[['date','التاريخ','date'],['company','الشركة','co'],['item','الصنف','item'],['qty','الكمية (طن)','n'],['price','سعر الطن','n'],['vat','ق.م','n'],['wht','خصم 1%','n'],['inv','رقم الفاتورة','t'],['store','المخزن','store']],
+  calc:r=>{const value=R2((r.qty||0)*(r.price||0)),x=net({...r,value});return {store:r.store||'إنتاج',value,gross:x.gross,net:x.net,desc:qtyText(r,' و '),co:addShort(r)}},
+  cols:[['date','التاريخ'],['company','الشركة'],['inv','الفاتورة'],['item','الصنف'],['store','المخزن'],['qty','الكمية',1],['price','سعر الطن',2],['value','القيمة',2],['vat','ق.م',2],['gross','اجمالى',2],['wht','1%',2],['net','الصافى',2],['desc','البيان'],['co','الشركه']],
   sum:['qty','value','vat','gross','wht','net'],group:[['item','الصنف']]},
  exp:{title:'مصروفات',list:'expTypes',f:[['date','التاريخ','date'],['company','الشركة','co'],['item','الصنف','item'],['value','القيمة','n'],['vat','ض ق م (فاضى = 14%)','n'],['wht','خ 1% (فاضى = بدون)','n'],['desc','البيان','t'],['type','النوع','type']],
   calc:r=>({...net(r),brand:brand(r.company),bags:bagTons(r.desc)||''}),
@@ -877,7 +1094,7 @@ function saveTxn(p,u){const K=KINDS[p.kind];need(K,'نوع غير معروف');c
  for(const [k,,t] of K.f){if(t==='n'){const v=num(d[k]);r[k]=v===null?0:v}else if(t==='t'||t==='type')r[k]=String(d[k]||'').trim()}
  if(p.kind==='raw'||p.kind==='add')need(r.qty,'اكتب الكمية');else need(r.value,'اكتب القيمة');
  if(p.kind==='exp'&&String(d.vat??'').trim()==='')r.vat=R3(r.value*0.14);
- const i=DB.txn[p.kind].findIndex(x=>x.id===r.id);if(i>=0){log(u,'تعديل '+K.title,JSON.stringify(DB.txn[p.kind][i]));DB.txn[p.kind][i]=r}else DB.txn[p.kind].push(r)}
+ const i=DB.txn[p.kind].findIndex(x=>x.id===r.id);if(p.kind==='add'){r.store=storeOf(String(d.store||''),r.item,DB.txn.add[i]);}if(i>=0){log(u,'تعديل '+K.title,JSON.stringify(DB.txn[p.kind][i]));DB.txn[p.kind][i]=r}else DB.txn[p.kind].push(r)}
 function delTxn(p,u){const r=DB.txn[p.kind].find(x=>x.id===p.id);need(r,'السجل غير موجود');r.deleted=p.restore?0:1;log(u,(p.restore?'استرجاع ':'حذف ')+KINDS[p.kind].title,JSON.stringify(r))}
 
 async function txnScreen(el,kind){const K=KINDS[kind];const [a,b]=range();
@@ -886,7 +1103,7 @@ async function txnScreen(el,kind){const K=KINDS[kind];const [a,b]=range();
  const opts=()=>[...new Set([...(LISTS[K.list]||[]),...DB.txn[kind].map(r=>r.item)])];
  function form(r={}){$('#f').innerHTML=`<form class="box bar" style="padding:10px">${K.f.map(([k,l,t])=>{
    const v=esc(r[k]??(k==='date'?(curDate||today()):''));
-   const inp=t==='item'?`<input name="${k}" list="il" value="${v}" required>`:t==='co'?`<input name="${k}" list="cl2" value="${v}" size="34" required>`:t==='type'?`<select name="type">${['إيصال','فاتورة'].map(o=>`<option ${r.type===o?'selected':''}>${o}</option>`).join('')}</select>`:`<input name="${k}" type="${t==='date'?'date':'text'}" ${t==='n'?'inputmode="decimal" size="12"':t==='t'?'size="40"':''} value="${t==='n'&&r[k]===0?'':v}">`;
+   const inp=t==='store'?`<select name="store">${(r.id?['إنتاج','منفصل']:['','إنتاج','منفصل']).map(o=>`<option value="${o}" ${(r.id?(r.store||'إنتاج'):'')===o?'selected':''}>${o?'مخزن '+(o==='إنتاج'?'الإنتاج':'منفصل'):'تلقائى (حسب التركيبة)'}</option>`).join('')}</select>`:t==='item'?`<input name="${k}" list="il" value="${v}" required>`:t==='co'?`<input name="${k}" list="cl2" value="${v}" size="34" required>`:t==='type'?`<select name="type">${['إيصال','فاتورة'].map(o=>`<option ${r.type===o?'selected':''}>${o}</option>`).join('')}</select>`:`<input name="${k}" type="${t==='date'?'date':'text'}" ${t==='n'?'inputmode="decimal" size="12"':t==='t'?'size="40"':''} value="${t==='n'&&r[k]===0?'':v}">`;
    return `<label class="fl">${l}${inp}</label>`}).join('')}<button class="p">حفظ</button><button type="button" id="cx">إلغاء</button></form>
    <datalist id="il">${opts().map(o=>`<option value="${esc(o)}">`).join('')}</datalist><datalist id="cl2">${[...new Set(DB.txn[kind].map(x=>x.company))].map(o=>`<option value="${esc(o)}">`).join('')}</datalist>`;
   $('#cx').onclick=()=>{$('#f').innerHTML='';dirty=false};$('#f form').oninput=()=>dirty=true;
@@ -925,7 +1142,8 @@ function period(p){const R=DB.recipes;need(R,'بيانات التركيبات غ
  const mat={},feed={},cols={};const M=m=>mat[m]||(mat[m]={open:O.mat[m]||0,inc:0,use:0,by:{}}),F=id=>feed[id]||(feed[id]={open:O.feed[id]||0,prod:0,sold:0});
  R.materials.forEach(M);feedItems().forEach(i=>F(i.id));
  const inc=(d,m,q)=>{if(!q||d<s||d>b)return;const o=M(m);if(d<a)o.open+=q;else o.inc+=q};
- for(const k of ['raw','add'])for(const r of DB.txn[k])if(!r.deleted)inc(r.date,r.item,r.qty);
+ for(const k of ['raw','add'])for(const r of DB.txn[k])if(!r.deleted&&r.store!=='منفصل')inc(r.date,r.item,r.qty);
+ for(const r of DB.txn.adj||[]){if(r.deleted||r.type!=='xfer'&&r.type!=='adj')continue;inc(r.date,r.item,+r.qty);if(r.qty<0&&r.date>=a&&r.date<=b){const o=M(r.item);o.adjm=(o.adjm||0)-r.qty}}
  for(const r of DB.txn.exp)if(!r.deleted)inc(r.date,'البلاستيك',bagTons(r.desc));
  for(const row of DB.txn.prod){if(row.date<s||row.date>b)continue;const before=row.date<a;
   for(const [m,q] of Object.entries(useOf(row))){const o=M(m);if(before)o.open-=q;else o.use+=q}
@@ -944,6 +1162,11 @@ const recipeUse=reg=>({def:Object.values(DB.recipes.regDefault||{}).some(x=>x==r
 function delRecipe(p,u){const i=DB.recipes.recipes.findIndex(x=>x.reg==p.reg);need(i>=0,'التركيبة غير موجودة');const x=recipeUse(p.reg);
  need(!x.def,'دى التركيبة الافتراضية للمنتج. غيّر الافتراضية الأول من تحت.');need(!x.days.length,'التركيبة مستخدمة فى إنتاج '+x.days.length+' يوم، وحذفها يغير الأرصدة.');
  log(u,'حذف تركيبة',JSON.stringify(DB.recipes.recipes[i]));DB.recipes.recipes.splice(i,1)}
+function delMat(p,u){need(M.user.role==='admin','الحذف للمدير فقط');const n=p.name,R=DB.recipes,O=[R.open,...(R.closes||[])];need(R.materials.includes(n),'الخامة مش موجودة');need(n!=='البلاستيك','البلاستيك خامة أساسية فى الحساب، ماتتحذفش');
+ const why=[],regs=R.recipes.filter(r=>+r.q[n]).map(r=>r.reg);if(regs.length)why.push('مستخدمة فى تركيبة '+regs.join('، '));
+ if(['raw','add'].some(k=>DB.txn[k].some(r=>!r.deleted&&r.item===n)))why.push('ليها وارد مسجل');if(O.some(o=>+((o.mat||{})[n])))why.push('ليها رصيد أول المدة أو رصيد مرحل');
+ need(!why.length,'ماينفعش تتحذف: '+why.join('، '));R.materials.splice(R.materials.indexOf(n),1);R.recipes.forEach(r=>delete r.q[n]);O.forEach(o=>{if(o.mat)delete o.mat[n]});
+ if(DB.extra.mins)delete DB.extra.mins[n];if((DB.extra.costs||{}).price)delete DB.extra.costs.price[n];log(u,'حذف خامة',n)}
 function saveMat(p,u){const n=String(p.name||'').trim().replace(/\s+/g,' ');need(n,'اكتب اسم الخامة');need(!DB.recipes.materials.includes(n),'الخامة موجودة قبل كده');DB.recipes.materials.push(n);log(u,'إضافة خامة',n)}
 function saveRecipe(p,u){const reg=Number(num(p.reg));need(reg,'اكتب رقم التسجيل');need(item(p.product),'اختار المنتج');
  const old=DB.recipes.recipes.find(x=>x.reg===reg);need(!p.isNew||!old,'رقم التسجيل ده موجود قبل كده، اكتب رقم جديد');
@@ -951,7 +1174,7 @@ function saveRecipe(p,u){const reg=Number(num(p.reg));need(reg,'اكتب رقم 
  for(const [m,v] of Object.entries(p.q)){const n=String(v).trim()===''?0:Number(String(v).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace('٫','.'));need(isFinite(n)&&n>=0&&n<=100,'نسبة غير صحيحة: '+m);if(n)q[m]=m==='البلاستيك'?n:Math.round(n*1e6)/1e8}
  const r={reg,product:Number(p.product),q};if(!DB.recipes.regDefault[r.product])DB.recipes.regDefault[r.product]=reg;const i=DB.recipes.recipes.findIndex(x=>x.reg===reg);if(i>=0){log(u,'تعديل تركيبة',JSON.stringify(DB.recipes.recipes[i]));DB.recipes.recipes[i]=r}else DB.recipes.recipes.push(r)}
 function saveOpen(p,u){log(u,'تعديل أرصدة أول المدة',JSON.stringify(DB.recipes.open));const n=v=>{const x=Number(String(v).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace('٫','.')||0);need(isFinite(x),'رقم غير صحيح: '+v);return x};
- DB.recipes.open={date:dayv(p.date),mat:Object.fromEntries(Object.entries(p.mat).map(([k,v])=>[k,n(v)])),feed:Object.fromEntries(Object.entries(p.feed).map(([k,v])=>[k,n(v)]))};
+ DB.recipes.open={sep:(DB.recipes.open||{}).sep,date:dayv(p.date),mat:Object.fromEntries(Object.entries(p.mat).map(([k,v])=>[k,n(v)])),feed:Object.fromEntries(Object.entries(p.feed).map(([k,v])=>[k,n(v)]))};
  DB.recipes.regDefault=Object.fromEntries(Object.entries(p.regs).map(([k,v])=>[k,Number(v)]))}
 
 /* مجموع خامات العلف لكل عمود (البلاستيك مش داخل) */
@@ -967,7 +1190,7 @@ function feedTable(rows){const s=k=>rows.reduce((a,r)=>a+r[k],0);
 const stepDay=(d,n)=>{const x=new Date(d+'T12:00');do x.setDate(x.getDate()+n);while(x.getDay()==5);return iso(x)};
 
 async function moveScreen(el){const d=curDate||today();curDate=d;
- el.innerHTML=`${head('حركة الخامات والعلف '+d)}<div class="bar"><button id="prev">السابق</button><input type="date" id="d" value="${d}"><button id="next">التالي</button><span>${new Date(d+'T12:00').toLocaleDateString('ar-EG',{weekday:'long'})}</span><span style="flex:1"></span><button id="save" class="p">حفظ الإنتاج</button><button id="xl">Excel</button></div><div class="bar hint"></div><p class="warn"></p><h3>الإنتاج الفعلى لليوم (طن)</h3><p>اكتب الكمية تحت المنتج، والمنصرف من الخامات بيتحسب على طول من التركيبة. اضغط حفظ علشان تتسجل.</p><div class="box pr"></div><h3>استهلاك التركيبات لليوم</h3><div class="box rc"></div><h3>حركة العلف</h3><div class="box fd"></div><h3>حركة الخامات</h3><div class="box mt"></div>`;
+ el.innerHTML=`${head('حركة الخامات والعلف '+d)}<div class="bar"><button id="prev">السابق</button><input type="date" id="d" value="${d}"><button id="next">التالي</button><span>${new Date(d+'T12:00').toLocaleDateString('ar-EG',{weekday:'long'})}</span><span style="flex:1"></span><button id="ob">أرصدة أول المدة</button><button id="dr">تقرير الحركة للطباعة</button><button id="save" class="p">حفظ الإنتاج</button><button id="xl">Excel</button></div><div class="bar hint"></div><p class="warn"></p><h3>الإنتاج الفعلى لليوم (طن)</h3><p>اكتب الكمية تحت المنتج، والمنصرف من الخامات بيتحسب على طول من التركيبة. اضغط حفظ علشان تتسجل.</p><div class="box pr"></div><h3>استهلاك التركيبات لليوم</h3><div class="box rc"></div><h3>حركة العلف</h3><div class="box fd"></div><h3>حركة الخامات</h3><div class="box mt"></div>`;
  const R=await api('period',{from:d,to:d}),row=R.row||{q:{},reg:{}},I=feedItems(),saved=useOf(row);
  const allDays=(await api('prod',{from:'2000-01-01',to:'2100-01-01'})).filter(x=>Object.keys(x.q).length).map(x=>x.date).sort();
  const lastDay=allDays.filter(x=>x<d).pop();
@@ -989,7 +1212,7 @@ async function moveScreen(el){const d=curDate||today();curDate=d;
  await moveCompare(el,d);
  $('.pr',el).oninput=()=>{dirty=true;calc()};
  const go=async x=>{if(dirty&&!await ask('فيه تعديلات لم تحفظ. تسيبها؟'))return;dirty=false;curDate=x;show('moveScreen')};
- if($('#last',el))$('#last',el).onclick=()=>go(lastDay);
+ if($('#last',el))$('#last',el).onclick=()=>go(lastDay);$('#ob').onclick=()=>show('recipeScreen~2');$('#dr').onclick=()=>{curDate=d;show('dailyRep')};
  $('#d').onchange=e=>e.target.value&&go(e.target.value);$('#prev').onclick=()=>go(stepDay(d,-1));$('#next').onclick=()=>go(stepDay(d,1));
  $('#save').onclick=async()=>{await api('save_prod',{rows:[{date:d,q:Object.fromEntries($$('[data-q]',el).map(i=>[i.dataset.q,i.value])),reg:Object.fromEntries($$('[data-reg]',el).map(i=>[i.dataset.reg,i.value]))}]});dirty=false;msg('تم الحفظ');show('moveScreen')};
  $('#xl').onclick=()=>exportRows('حركة '+d,data)}
@@ -1014,7 +1237,7 @@ async function recipeScreen(el){const R=RECIPES,I=feedItems(),mats=R.materials,p
  const sumOf=r=>+Object.entries(r.q).reduce((s,[m,v])=>s+(m==='البلاستيك'?0:v*100),0).toFixed(4);
  el.innerHTML=`${head('التركيبات')}<div class="bar"><button id="nw" class="p">+ تركيبة جديدة</button>${isAdmin()?'<button id="tpl">تنزيل النموذج</button><button id="imp" class="p">رفع النموذج واعتماده</button><input type="file" id="rf_imp" accept=".xlsx,.xlsm" hidden>':''}<span style="flex:1"></span><button id="xl">Excel</button></div><p id="imr" class="warn noprint" style="white-space:pre-line"></p>
  <div class="box list"><table><tr><th>المنتج</th><th>رقم التسجيل</th><th>مجموع النسب</th><th>الحالة</th><th></th></tr>${L.map(r=>{const u=recipeUse(r.reg);return `<tr data-rg="${r.reg}"><td>${esc(nameOf(r))}</td><td>${r.reg}</td><td${Math.abs(sumOf(r)-100)>0.01?' class="neg"':''}>${sumOf(r)}%</td><td>${[u.def?'افتراضية':'',u.days.length?'مستخدمة '+u.days.length+' يوم':''].filter(Boolean).join('، ')}</td><td><button data-e>تعديل</button> <button data-c>نسخ</button> <button class="d" data-x>حذف</button></td></tr>`}).join('')}</table></div>
- <h3 id="et"></h3><div class="box ed" style="padding:10px"></div><h3>أرصدة أول المدة والتركيبة الافتراضية</h3><div class="box op" style="padding:10px"></div><h3>الخامات</h3><div class="bar"><input id="mn" placeholder="اسم خامة جديدة"><button id="am" class="p">إضافة خامة</button></div><div class="box list"><table><tr><th>الخامة</th></tr>${mats.map(m=>`<tr><td>${esc(m)}</td></tr>`).join('')}</table></div>`;
+ <h3 id="et"></h3><div class="box ed" style="padding:10px"></div><h3>أرصدة أول المدة والتركيبة الافتراضية</h3><div class="box op" style="padding:10px"></div><h3>الخامات</h3><div class="bar"><input id="mn" placeholder="اسم خامة جديدة"><button id="am" class="p">إضافة خامة</button></div><div class="box list"><table><tr><th>الخامة</th>${isAdmin()?'<th>نسبة الهالك %</th><th class="noprint"></th>':''}</tr>${mats.map(m=>`<tr><td>${esc(m)}</td>${isAdmin()?`<td><input inputmode="decimal" size="5" data-w="${esc(m)}" value="${(R.waste||{})[m]||''}"></td><td class="noprint" style="width:180px"><button data-rm="${esc(m)}">تعديل الاسم</button> <button class="d" data-dm="${esc(m)}">حذف</button></td>`:''}</tr>`).join('')}</table></div>`;
  function edit(r={q:{}},isNew=true){$('#et').textContent=isNew?'تركيبة جديدة':'تعديل تركيبة '+r.reg;$('.ed',el).innerHTML=`<div class="bar"><label class="fl">رقم التسجيل<input id="reg" value="${isNew?'':r.reg}" inputmode="numeric" ${isNew?'':'readonly'}></label><label class="fl">المنتج<select id="prd">${opts(r)}</select></label><label class="fl">انسخ النسب من<select id="cp"><option value="">—</option>${L.map(x=>`<option value="${x.reg}">${esc(nameOf(x))} ${x.reg}</option>`).join('')}</select></label><b id="tot"></b></div>${isAdmin()?'<div class="bar"><input id="newp" placeholder="اسم منتج جديد"><button id="addp">+ إضافة المنتج</button><input id="renp" placeholder="الاسم الجديد للمنتج المختار"><button id="ren">تعديل اسم المنتج</button></div>':''}<div class="grid">${mats.map(m=>`<label class="fl">${esc(m)} ${m==='البلاستيك'?'(طن/طن)':'%'}<input inputmode="decimal" data-m="${esc(m)}" value="${pc(m,r.q[m])}"></label>`).join('')}</div><button id="sv" class="p">حفظ التركيبة</button>`;
   const tot=()=>{const t=$$('[data-m]',el).reduce((s,x)=>s+(x.dataset.m==='البلاستيك'?0:val(x.value)),0);$('#tot').textContent='مجموع النسب: '+(+t.toFixed(4))+'%';$('#tot').className=Math.abs(t-100)>0.01?'warn':''};tot();$('.ed',el).oninput=e=>{if(e.target.id==='renp'||e.target.id==='newp')return;dirty=true;tot()};
   $('#cp').onchange=()=>{const x=R.recipes.find(y=>y.reg==$('#cp').value);if(!x)return;$$('[data-m]',el).forEach(f=>f.value=pc(f.dataset.m,x.q[f.dataset.m]));dirty=true;tot()};
@@ -1028,6 +1251,9 @@ async function recipeScreen(el){const R=RECIPES,I=feedItems(),mats=R.materials,p
  $('#nw').onclick=()=>openEd({q:{}},true);
  $$('tr[data-rg]',el).forEach(tr=>{const r=R.recipes.find(x=>x.reg==tr.dataset.rg);$('[data-e]',tr).onclick=()=>openEd(r,false);$('[data-c]',tr).onclick=()=>openEd(r,true);
   $('[data-x]',tr).onclick=async()=>{if(dirty&&!await ask('فيه تعديلات لم تحفظ. تسيبها؟'))return;if(!await ask('حذف التركيبة '+r.reg+'؟'))return;await api('del_recipe',{reg:r.reg});dirty=false;msg('تم الحذف');show('recipeScreen')}});
+ $$('[data-w]',el).forEach(x=>x.onchange=async e=>{e.stopPropagation();try{await api('set_waste',{name:x.dataset.w,value:x.value});msg('تم حفظ نسبة الهالك')}catch(_){}});
+ $$('[data-rm]',el).forEach(b=>b.onclick=async()=>{const name=b.dataset.rm,tr=b.closest('tr');if(dirty&&!await ask('فيه تعديلات لم تحفظ. تسيبها؟'))return;const i=document.createElement('input');i.value=name;tr.cells[0].replaceChildren(i);i.focus();b.textContent='حفظ الاسم';b.onclick=async()=>{try{await api('ren_mat',{name,to:i.value})}catch(_){return}dirty=false;msg('تم تعديل الاسم');show('recipeScreen')}});
+ $$('[data-dm]',el).forEach(b=>b.onclick=async()=>{const name=b.dataset.dm;if(dirty&&!await ask('فيه تعديلات لم تحفظ. تسيبها؟'))return;if(!await ask('حذف الخامة «'+name+'»؟'))return;await api('del_mat',{name});dirty=false;msg('تم حذف الخامة');show('recipeScreen')});
  $('#am').onclick=async()=>{if(dirty&&!await ask('فيه تعديلات لم تحفظ. تسيبها؟'))return;await api('save_mat',{name:$('#mn').value});dirty=false;msg('تمت إضافة الخامة');show('recipeScreen')};
  $('#xl').onclick=()=>exportRows('التركيبات',[['الخامة',...L.map(r=>nameOf(r)+' '+r.reg)],...mats.map(m=>[m,...L.map(r=>r.q[m]?pc(m,r.q[m]):'')])]);
  $('.op',el).innerHTML=`<div class="bar">تاريخ الأرصدة <input type="date" id="od" value="${R.open.date}"></div><div class="grid">${I.map(i=>`<label class="fl">${esc(i.name)} - تركيبة<select data-rd="${i.id}">${R.recipes.filter(r=>r.product==i.id).map(r=>`<option ${r.reg==R.regDefault[i.id]?'selected':''}>${r.reg}</option>`).join('')}</select></label>`).join('')}</div><h3>رصيد العلف</h3><div class="grid">${I.map(i=>`<label class="fl">${esc(i.name)}<input data-of="${i.id}" value="${R.open.feed[i.id]??''}"></label>`).join('')}</div><h3>رصيد الخامات</h3><div class="grid">${mats.map(m=>`<label class="fl">${esc(m)}<input data-om="${esc(m)}" value="${R.open.mat[m]??''}"></label>`).join('')}</div><button id="so" class="p">حفظ الأرصدة</button>`;
@@ -1181,7 +1407,7 @@ function closeInfo(p){const m=p.month,R=period({from:m+'-01',to:monthEnd(m)});
   feed:R.feed.map(r=>({id:r.id,name:r.name,bal:R3(r.open+r.prod-r.sold)})),before:R.before,locked:(DB.extra.locks||[]).includes(m),closed:(DB.recipes.closes||[]).some(o=>o.date===nextMonth(m)+'-01')}}
 const signed=v=>{const x=Number(String(v).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace('٫','.').replace(/[,٬]/g,'')||0);need(isFinite(x),'رقم غير صحيح: '+v);return R3(x)};
 function closeMonth(p,u){need(/^\d{4}-\d\d$/.test(p.month),'اختار الشهر');const date=nextMonth(p.month)+'-01';
- const o={date,mat:Object.fromEntries(Object.entries(p.mat).map(([k,v])=>[k,signed(v)])),feed:Object.fromEntries(Object.entries(p.feed).map(([k,v])=>[k,signed(v)]))};
+ const o={date,sep:Object.fromEntries(sepBal(monthEnd(p.month),monthEnd(p.month)).map(r=>[r.name,r.bal])),mat:Object.fromEntries(Object.entries(p.mat).map(([k,v])=>[k,signed(v)])),feed:Object.fromEntries(Object.entries(p.feed).map(([k,v])=>[k,signed(v)]))};
  DB.recipes.closes=(DB.recipes.closes||[]).filter(x=>x.date!==date).concat(o);
  DB.extra.locks=[...new Set([...(DB.extra.locks||[]),p.month])].sort();log(u,'إقفال شهر',p.month)}
 function setLock(p,u){need(/^\d{4}-\d\d$/.test(p.month),'اختار الشهر');const L=(DB.extra.locks||[]).filter(x=>x!==p.month);if(p.on)L.push(p.month);DB.extra.locks=L.sort();log(u,p.on?'قفل شهر':'فتح شهر',p.month)}
@@ -1352,7 +1578,7 @@ function rcfg(c){const o={...RDEF,company:M.settings.company,creditText:M.settin
 const effCfg=key=>rcfg({...(RC.cfg.general||{}),...((RC.cfg.per||{})[key]||{})});
 const logoData=()=>/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(RC.logo.data||'')?RC.logo.data:'';
 const reportCfgGet=()=>({cfg:clone(DB.rcfg||{}),logo:clone(DB.logo||{})});
-function saveReportCfg(p,u){DB.rcfg={general:p.general||{},per:p.per||{}};log(u,'تعديل شكل التقارير','')}
+function saveReportCfg(p,u){DB.rcfg={...DB.rcfg,general:p.general||{},per:p.per||{}};log(u,'تعديل شكل التقارير','')}
 function saveLogo(p,u){need(!p.data||(/^data:image\/png;base64,/.test(p.data)&&p.data.length<200000),'صورة غير مناسبة');DB.logo={data:p.data||'',w:+p.w||0,h:+p.h||0};log(u,p.data?'رفع الشعار':'حذف الشعار','')}
 
 /* محتوى التقرير من الشاشة الحالية */
@@ -1498,7 +1724,7 @@ const ICO={home:'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10',day:'M4 5h16v16H4zM4 10h16
 const svg=n=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICO[n]}"/></svg>`;
 const GROUPS=['','المبيعات','المصنع','الحسابات','التقارير','النظام'];
 const NAV={homeScreen:[0,'home'],day:[1,'day'],loose:[1,'truck'],customers:[1,'users'],drawScreen:[1,'list'],invScreen:[1,'file'],totalScreen:[1,'chart'],priceScreen:[1,'tag'],
- rawScreen:[2,'box'],prodsScreen:[6,'tag'],addScreen:[2,'plus'],recipeScreen:[2,'flask'],moveScreen:[2,'move'],planScreen:[2,'list'],prodReport:[2,'chart'],
+ rawScreen:[2,'box'],prodsScreen:[6,'tag'],addScreen:[2,'plus'],recipeScreen:[2,'flask'],moveScreen:[2,'move'],movesScreen:[2,'move'],dailyRep:[4,'print'],addRep:[4,'chart'],yearScreen:[3,'lock'],planScreen:[2,'list'],prodReport:[2,'chart'],
  expScreen:[3,'wallet'],cashScreen:[3,'cash'],fuelScreen:[3,'fuel'],costScreen:[3,'chart'],payScreen:[3,'users'],closeScreen:[3,'lock'],
  reports:[4,'chart'],customScreen:[4,'list'],archiveScreen:[4,'book'],reportScreen:[4,'print'],uiScreen:[5,'brush'],settings:[5,'gear'],guideScreen:[5,'book']};
 const KEEP=['homeScreen~0','uiScreen','settings~0'];
