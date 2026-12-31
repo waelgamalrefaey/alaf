@@ -39,6 +39,8 @@ input[type=date]::-webkit-calendar-picker-indicator,input[type=month]::-webkit-c
 .rs .stp{border:1px solid #9aa8a4;border-radius:8px;padding:8px;margin:6px 0;max-height:46vh;overflow:auto}.rs fieldset{border:0;padding:0;margin:0}.rs summary{cursor:pointer;font-weight:700;padding:6px}.rs .ed td{padding:2px}.rs .ed input[type=number]{width:80px}
 
 .pvw .sheet{padding:0;box-shadow:none;background:none}.pvw .sheet .pg{margin:0 0 6mm;box-shadow:0 2px 10px #0004}.pvb{margin:4px 0;gap:12px}.rs .ed .biu{display:inline-flex;gap:2px;margin:0 3px;align-items:center}.rs .ed .clr{display:inline-flex;gap:2px;align-items:center;white-space:nowrap}.rs .ed input[type=color]{width:34px;padding:0}.rs .ed input[type=number]{width:70px}
+.sheet.editing th[data-id],.sheet.editing td:first-child,.sheet.editing .el{touch-action:none;cursor:grab;user-select:none}.sheet.editing th[data-id]{box-shadow:inset 3px 0 0 #1976d2}.sheet.editing .el:hover{outline:1px dashed #1976d2}.sheet .drag{opacity:.5;outline:2px solid #1976d2}.sheet th[data-id]{cursor:pointer}.pvw.tbl{max-height:70vh}.pvw.tbl .sheet{width:auto;background:#fff;color:#000;padding:0 6px}.pvw.tbl .tv{min-width:100%}.cmenu{position:fixed;z-index:60;top:12vh;left:50%;transform:translateX(-50%);width:min(320px,92vw);max-height:76vh;overflow:auto;background:var(--card,#fff);color:inherit;border:1px solid #888;border-radius:10px;padding:10px;box-shadow:0 8px 30px #0006;display:flex;flex-direction:column;gap:8px}.cmenu .cv{max-height:32vh;overflow:auto;display:flex;flex-direction:column;border:1px solid #8886;border-radius:6px;padding:4px}
+.rs .stb[hidden],.rs .hint[hidden]{display:none}
 </style><script>/* محرك الفرق والدمج - نفس الملف على الجهاز وعلى السيرفر */
 var CORE=(function(){
  var obj=function(v){return v!==null&&typeof v==='object'&&!Array.isArray(v)};
@@ -160,7 +162,7 @@ if(typeof module!=='undefined')module.exports=CORE;
 </script><script>/* طبقة العمل بدون إنترنت + المزامنة + مركز النظام */
 window.LOCAL=true;
 (()=>{
-const APPV='2.4-34066d';
+const APPV='2.5-f41ce1';
 let CFG=null,base={},pending=[],view={},subs=[],S={auto:true,every:20,calm:false},meta={undo:[],redo:[],last:'',error:'',failed:0,conflicts:0,od:'',odErr:''},syncing=false,lastGroup=0,odDir=null,waiting=null,chain=Promise.resolve();
 const $1=(s,e=document)=>e.querySelector(s);
 const el=h=>{const t=document.createElement('template');t.innerHTML=h.trim();return t.content.firstElementChild};
@@ -504,7 +506,7 @@ function sheetCss(D){const u=D.funit==='px'?'px':'pt',[W]=paperSize(D),P=Object.
 /* ===== الرأس والتذييل ===== */
 function elHtml(e,D,ctx){const u=D.funit==='px'?'px':'pt',base={factory:+D.fsize+2,title:+D.tsize,period:+D.tsize,signs:+D.fsize+3}[e.id]||+D.fsize;
  const st=`font-size:${+e.size||base}${u};${e.color?'color:'+e.color+';':''}font-weight:${e.b?700:400};font-style:${e.i?'italic':'normal'};text-decoration:${e.u?'underline':'none'}`;
- const wrap=(h,inline)=>h?`<div class="el el-${e.id}${inline?' il':''}" style="${st}">${h}</div>`:'';
+ const wrap=(h,inline)=>h?`<div class="el el-${e.id}${inline?' il':''}" data-el="${e.id}" style="${st}">${h}</div>`:'';
  switch(e.id){
   case 'factory':return wrap(D.right.split('\n').map(E).join('<br>'));
   case 'title':return wrap(E(D.title),1);
@@ -514,7 +516,7 @@ function elHtml(e,D,ctx){const u=D.funit==='px'?'px':'pt',base={factory:+D.fsize
   case 'ptime':return wrap('الساعة '+dg(ctx.now.time,D));
   case 'note':return wrap(E(e.text||''));
   case 'page':return ctx.pages>1?wrap('صفحة '+dg(ctx.page,D)+' من '+dg(ctx.pages,D)):'';
-  case 'signs':return D.signs.trim()?`<div class="sg" style="${st}">${D.signs.split('|').map(s=>`<span>${E(s.trim())}</span>`).join('')}</div>`:''}
+  case 'signs':return D.signs.trim()?`<div class="sg el" data-el="signs" style="${st}">${D.signs.split('|').map(s=>`<span>${E(s.trim())}</span>`).join('')}</div>`:''}
  return ''}
 function zonesHtml(k,D,ctx){const first=ctx.page===1;if(!first&&(k==='h'?D.hfirst:D.ffirst))return '';
  const at=p=>D.els.filter(e=>e.pos===p).map(e=>elHtml(e,D,ctx)).join('');
@@ -583,6 +585,74 @@ function xlsxPage(D){const inch=v=>((+v||0)/25.4).toFixed(2),[W,H]=paperSize(D),
  const codes={page:'&P / &N',pdate:'&D',ptime:'&T'},hf=k=>['r','c','l'].map(s=>{const t=D.els.filter(e=>e.pos===k+s).map(e=>codes[e.id]||(e.id==='note'?String(e.text||'').replace(/&/g,'&&'):'')).filter(Boolean).join('  ');return t?'&amp;'+{r:'R',c:'C',l:'L'}[s]+t.replace(/&/g,'&amp;').replace(/</g,'&lt;'):''}).reverse().join('');
  const h=hf('h'),f=hf('f');
  return `<pageMargins left="${inch(D.ml)}" right="${inch(D.mr)}" top="${inch(+D.mt+(h?6:0))}" bottom="${inch(+D.mb+(f?6:0))}" header="${inch(D.mt)}" footer="${inch(D.mb)}"/><pageSetup ${code?`paperSize="${code}"`:`paperWidth="${W}mm" paperHeight="${H}mm"`} orientation="${D.orient}" ${D.fit?'fitToWidth="1" fitToHeight="1"':`scale="${Math.min(150,Math.max(25,+D.scale||100))}"`}/>${h||f?`<headerFooter>${h?`<oddHeader>${h}</oddHeader>`:''}${f?`<oddFooter>${f}</oddFooter>`:''}</headerFooter>`:''}`}
+/* الفرز والتصفية والسحب وتثبيت الرؤوس ومعادلات Excel. شغل عرض فقط: مابيغيرش أى بيانات.
+   تصميم وتطوير | وائل جمال رفاعي */
+let VIEW={};/* جدول ← {sort:{col,dir}, f:{col:{q,off:[]}}} */
+const TA=(list,c)=>`data-l="${list}" data-id="${E(c.id)}"`;
+const vText=v=>String(v??'');
+function viewRows(t,rows){const v=VIEW[t];if(!v)return rows;let L=rows.filter(r=>Object.entries(v.f||{}).every(([c,x])=>{const s=vText(r[c]);return (!x.q||s.includes(x.q))&&!(x.off||[]).includes(s)}));
+ if(v.sort){const {col,dir}=v.sort;L=L.slice().sort((a,b)=>{const x=a[col]??'',y=b[col]??'',n=x!==''&&y!==''&&!isNaN(x)&&!isNaN(y);return dir*(n?x-y:vText(x).localeCompare(vText(y),'ar'))})}
+ return L}
+const filtered=t=>VIEW[t]&&Object.values(VIEW[t].f||{}).some(x=>x.q||(x.off||[]).length)?' (بعد التصفية)':'';
+function colMenu(host,t,col,label,rows,done){host.querySelector('.cmenu')?.remove();const v=VIEW[t]||(VIEW[t]={f:{}}),x=v.f[col]||{q:'',off:[]};
+ const vals=[...new Set(rows.map(r=>vText(r[col])))].sort((a,b)=>a.localeCompare(b,'ar',{numeric:true})).slice(0,200);
+ const d=document.createElement('div');d.className='cmenu noprint';d.innerHTML=`<b>${E(label)}</b><div><button data-s="1">فرز تصاعدى</button> <button data-s="-1">فرز تنازلى</button></div><input class="cq" placeholder="يحتوى على…" value="${E(x.q)}"><div class="cv">${vals.map((s,i)=>`<label><input type="checkbox" data-i="${i}"${x.off.includes(s)?'':' checked'}> ${E(s||'(فاضى)')}</label>`).join('')}</div><div><button class="p" data-a="ok">تطبيق</button> <button data-a="clr">إلغاء الفرز والتصفية</button> <button data-a="x">إغلاق</button></div>`;
+ host.append(d);d.onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.s){v.sort={col,dir:+b.dataset.s}}
+  else if(b.dataset.a==='ok'){const off=[...d.querySelectorAll('[data-i]')].filter(i=>!i.checked).map(i=>vals[i.dataset.i]),q=d.querySelector('.cq').value.trim();if(q||off.length)v.f[col]={q,off};else delete v.f[col]}
+  else if(b.dataset.a==='clr'){delete VIEW[t]}else if(b.dataset.a!=='x')return;d.remove();if(b.dataset.a!=='x')done()}}
+/* رؤوس وأعمدة مثبتة فى «عرض الجدول» */
+function freeze(sheet){sheet.querySelectorAll('table').forEach(tb=>{let top=0;for(const tr of tb.rows){if(![...tr.cells].every(c=>c.tagName==='TH'))break;for(const c of tr.cells){c.style.position='sticky';c.style.top=top+'px';c.style.zIndex=2}top+=tr.offsetHeight}
+ for(const tr of tb.rows){const c=tr.cells[0];if(!c||c.colSpan>1||!(c.classList.contains('lb')||tb.dataset.t))continue;c.style.position='sticky';c.style.right='0';c.style.zIndex=c.tagName==='TH'?3:1;if(c.tagName==='TD')c.style.background='#fff'}})}
+/* ===== السحب بالماوس أو اللمس على المعاينة =====
+   حد العمود الشمال = العرض، حد الصف السفلى = الارتفاع، سحب العنوان = الترتيب، سحب عناصر الرأس = المكان، ركن الشعار = الحجم */
+function attachInteract(sheet,o){
+ const listOf=(D,l)=>D[l],ready=l=>{const items=o.items();if(items[l]){const D=o.D(),have=D[l].map(x=>x.id);D[l]=D[l].concat(items[l].filter(x=>!have.includes(x.id)))}};
+ const mmOf=(el,d)=>{const pg=el.closest('.pg'),zm=el.closest('.zm'),W=paperSize(o.D())[0];return d/((pg?pg.getBoundingClientRect().width/W:PXMM*(+sheet.style.zoom||1))*(+(zm&&zm.style.zoom)||1))};
+ let g=null;
+ sheet.addEventListener('pointerdown',e=>{if(e.button>0)return;const edit=o.editing(),slop=e.pointerType==='mouse'?7:16;
+  const el=e.target.closest('.el[data-el]'),c=e.target.closest('td,th');g=null;
+  if(el&&edit){const r=el.getBoundingClientRect(),img=el.dataset.el==='logo'&&e.clientX-r.left<=slop+6&&r.bottom-e.clientY<=slop+6;g={kind:img?'logo':'el',el,id:el.dataset.el}}
+  else if(c){const r=c.getBoundingClientRect();
+   if(edit&&c.dataset.id&&c.tagName==='TH'&&e.clientX-r.left<=slop)g={kind:'w',el:c,w:r.width};
+   else if(edit&&c.tagName==='TD'&&(e.pointerType==='mouse'||!c.cellIndex)&&r.bottom-e.clientY<=(e.pointerType==='mouse'?5:10))g={kind:'h',el:c,h:r.height};
+   else if(c.tagName==='TH'&&c.dataset.id)g={kind:'col',el:c}}
+  if(!g)return;Object.assign(g,{x:e.clientX,y:e.clientY,moved:false});if(edit){try{sheet.setPointerCapture(e.pointerId)}catch(_){}e.preventDefault()}});
+ sheet.addEventListener('pointermove',e=>{if(!g||!o.editing())return;if(Math.hypot(e.clientX-g.x,e.clientY-g.y)>5)g.moved=true;if(g.moved)g.el.classList.add('drag')});
+ sheet.addEventListener('pointercancel',()=>g=null);
+ sheet.addEventListener('pointerup',e=>{if(!g)return;const s=g;g=null;s.el.classList.remove('drag');if(Math.hypot(e.clientX-s.x,e.clientY-s.y)>5)s.moved=true;
+  const D=o.D(),dx=e.clientX-s.x,dy=e.clientY-s.y,c=s.el;
+  if(!s.moved){if(s.kind==='col'||s.kind==='w'){const t=c.closest('table').dataset.t;if(t)o.menu(t,c.dataset.id,c.textContent.trim())}return}
+  if(!o.editing())return;
+  if(s.kind==='w'){ready(c.dataset.l);const x=listOf(D,c.dataset.l).find(y=>y.id===c.dataset.id);if(x)x.w=Math.max(5,Math.round(mmOf(c,s.w-dx)*2)/2)}
+  else if(s.kind==='h'){const mm=Math.max(3,Math.min(30,Math.round(mmOf(c,s.h+dy)*2)/2)),row=c.parentElement.dataset.row,t=c.closest('table'),l=t.classList.contains('mt')?'mrows':t.classList.contains('fd')?'frows':'';const x=l&&D[l].find(y=>y.id===row);if(x)x.h=mm;else D.rowH=mm}
+  else if(s.kind==='col'){const to=document.elementFromPoint(e.clientX,e.clientY)?.closest('th[data-id]');if(!to||to.dataset.l!==c.dataset.l||to.dataset.id===c.dataset.id)return o.redraw();
+   ready(c.dataset.l);const L=listOf(D,c.dataset.l),i=L.findIndex(y=>y.id===c.dataset.id),j=L.findIndex(y=>y.id===to.dataset.id);if(i<0||j<0)return;L.splice(j,0,L.splice(i,1)[0])}
+  else if(s.kind==='logo'){D.logoH=Math.max(5,Math.min(60,Math.round((+D.logoH+mmOf(c,dy))*2)/2))}
+  else if(s.kind==='el'){const pg=c.closest('.pg');if(!pg)return;const r=pg.getBoundingClientRect(),fy=(e.clientY-r.top)/r.height,fx=(e.clientX-r.left)/r.width,x=D.els.find(y=>y.id===s.id);if(!x||fx<0||fx>1||fy<0||fy>1)return o.redraw();
+   const side=fx>0.66?'r':fx<0.33?'l':'c';if(fy<0.22)x.pos='h'+side;else if(fy>0.78)x.pos='f'+side;else if(s.id==='signs')x.pos='end';else return o.redraw()}
+  o.redraw(true)})}
+/* ===== معادلات Excel: تتكتب بس لو نتيجتها مطابقة لرقم البرنامج ===== */
+function xlFormulas(t,at,val){const out={},near=(a,b)=>Math.abs(a-b)<0.0015,num=ref=>+val(ref)||0;
+ const rows=[...t.rows],cell=(tr,sel)=>tr&&tr.querySelector(sel);
+ if(t.classList.contains('mt')){const byRow=k=>rows.find(r=>r.dataset.row===k);
+  const pair=(tr,id)=>{const k=cell(tr,`td[data-c="${CSS.escape(id)}"][data-u="k"]`),tn=cell(tr,`td[data-c="${CSS.escape(id)}"][data-u="t"]`);return k&&tn?{k:at(k),t:at(tn),kc:k,tc:tn}:null};
+  const tons=p=>`(${p.t}+${p.k}/1000)`,value=p=>num(p.t)+num(p.k)/1000;
+  for(const [target,a,b,sign] of [['total','open','inc',1],['bal','total','out',-1]]){const R=byRow(target),A=byRow(a),B=byRow(b);if(!R||!A||!B)continue;
+   for(const td of R.querySelectorAll('td[data-u="k"]')){const id=td.dataset.c,p=pair(R,id),x=pair(A,id),y=pair(B,id);if(!p||!x||!y||!near(value(x)+sign*value(y),value(p)))continue;
+    const V=`ROUND(${tons(x)}${sign>0?'+':'-'}${tons(y)},4)`;out[p.t]=`TRUNC(${V})`;out[p.k]=`ROUND((${V}-TRUNC(${V}))*1000,1)`}}}
+ else if(t.classList.contains('fd')){const byRow=k=>rows.find(r=>r.dataset.row===k);
+  for(const [target,a,b,sign] of [['total','open','inc',1],['bal','total','out',-1]]){const R=byRow(target),A=byRow(a),B=byRow(b);if(!R||!A||!B)continue;
+   for(const td of R.querySelectorAll('td[data-c]')){const q=`td[data-c="${CSS.escape(td.dataset.c)}"]`,x=cell(A,q),y=cell(B,q);if(x&&y&&near(num(at(x))+sign*num(at(y)),num(at(td))))out[at(td)]=`${at(x)}${sign>0?'+':'-'}${at(y)}`}}}
+ else{const group=[],all=[];
+  for(const tr of rows){const c=k=>cell(tr,`td[data-c="${k}"]`);
+   if(tr.classList.contains('gr')){group.length=0;continue}
+   if(tr.classList.contains('tt')){const L=tr.dataset.row==='all'?all:group;for(const k of ['qty','value']){const td=c(k);if(!td)continue;const refs=L.map(r=>r.querySelector(`td[data-c="${k}"]`)).filter(Boolean).map(at);
+       if(refs.length&&refs.length<=250&&near(refs.reduce((s,r)=>s+num(r),0),num(at(td))))out[at(td)]=`SUM(${refs.join(',')})`}continue}
+   if(tr.dataset.row==='inc'){group.push(tr);all.push(tr)}
+   const q=c('qty'),p=c('price'),v=c('value');if(q&&p&&v&&num(at(v))&&near(Math.round(num(at(q))*num(at(p))*100)/100,num(at(v))))out[at(v)]=`ROUND(${at(q)}*${at(p)},2)`;
+   const b=c('bal'),parts=[['open','+'],['inc','+'],['out','-'],['adj','+']].map(([k,s])=>[c(k),s]);
+   if(b&&parts.every(x=>x[0])&&near(parts.reduce((n,[td,s])=>n+(s==='+'?1:-1)*num(at(td)),0),num(at(b))))out[at(b)]=parts.map(([td,s],i)=>(i||s==='-'?s:'')+at(td)).join('')}}
+ return out}
 /* المخزنين والتسويات والإقفال السنوى وتقارير الحركة واستوديو التصميم. تصميم وتطوير | وائل جمال رفاعي */
 const SEP='منفصل';
 const inRecipe=m=>m==='البلاستيك'||DB.recipes.recipes.some(r=>+r.q[m]);
@@ -698,38 +768,39 @@ const wd=c=>c.w?` style="width:${+c.w}mm"`:'';
 function dailyHtml(X,D){const names=matNames(X),by=Object.fromEntries(X.mats.map(r=>[r.name,r]));
  const cols=arranged(D.mats,names,D.showAll,n=>{const r=by[n];return r.open||r.inc||r.out||r.bal});const per=Math.max(1,+D.perRow||12);
  const B={mats(){let h='';for(let i=0;i<cols.length;i+=per){const C=cols.slice(i,i+per);
-   h+=`<table class="mt"><tr><th class="lb" rowspan="2">البيـــــان</th>${C.map(c=>`<th colspan="2"${wd(c)}>${E(c.label)}</th>`).join('')}${'<th colspan="2" class="pad"></th>'.repeat(i?per-C.length:0)}</tr><tr>${C.map(()=>'<th>ك</th><th>طن</th>').join('')}${'<th class="pad"></th><th class="pad"></th>'.repeat(i?per-C.length:0)}</tr>
-   ${shown(D.mrows).map(row=>`<tr><td class="lb">${E(row.label)}</td>${C.map(c=>{const v=c.blank||row.blank?'':by[c.id][row.id];const [t,k]=v===''?['','']:tonkg(v);return `<td class="n">${nf(k,D.dec,D)}</td><td class="n">${nf(t,0,D)}</td>`}).join('')}${'<td class="pad"></td><td class="pad"></td>'.repeat(i?per-C.length:0)}</tr>`).join('')}</table>`}return h},
+   h+=`<table class="mt"><tr><th class="lb" rowspan="2">البيـــــان</th>${C.map(c=>`<th colspan="2" ${TA('mats',c)}${wd(c)}>${E(c.label)}</th>`).join('')}${'<th colspan="2" class="pad"></th>'.repeat(i?per-C.length:0)}</tr><tr>${C.map(()=>'<th>ك</th><th>طن</th>').join('')}${'<th class="pad"></th><th class="pad"></th>'.repeat(i?per-C.length:0)}</tr>
+   ${shown(D.mrows).map(row=>`<tr data-row="${E(row.id)}"${row.h?` style="height:${+row.h}mm"`:''}><td class="lb"${row.h?` style="height:${+row.h}mm"`:''}>${E(row.label)}</td>${C.map(c=>{const v=c.blank||row.blank?'':by[c.id][row.id];const [t,k]=v===''?['','']:tonkg(v);const h=row.h?` style="height:${+row.h}mm"`:'';return `<td class="n" data-c="${E(c.id)}" data-u="k" data-v="${k}"${h}>${nf(k,D.dec,D)}</td><td class="n" data-c="${E(c.id)}" data-u="t" data-v="${t}"${h}>${nf(t,0,D)}</td>`}).join('')}${'<td class="pad"></td><td class="pad"></td>'.repeat(i?per-C.length:0)}</tr>`).join('')}</table>`}return h},
   feed(){const fn=X.feed.map(r=>String(r.id)),f=Object.fromEntries(X.feed.map(r=>[String(r.id),r]));const known=D.feeds.map(x=>x.id),C=D.feeds.concat(fn.filter(i=>!known.includes(i)).map(i=>({id:i,label:f[i].name,show:true}))).filter(c=>c.show&&(c.blank||f[c.id]));
-   return `<div class="cap">بيان العلف الناتج والمنصرف</div><table class="fd"><tr><th class="lb">البيـــــان</th>${C.map(c=>`<th class="v"${wd(c)}><span>${E(c.label)}</span></th>`).join('')}</tr>${shown(D.frows).map(row=>`<tr><td class="lb">${E(row.label)}</td>${C.map(c=>{const v=c.blank||row.blank?'':f[c.id][row.id];return `<td class="n">${row.id==='reg'?dg(v,D):nf(v,D.tdec,D)}</td>`}).join('')}</tr>`).join('')}</table>`},
-  inRaw:()=>inTable('الوارد من الخامات',X.inRaw,D),inAdd:()=>inTable('الوارد من الإضافات',X.inAdd,D)};
+   return `<div class="cap">بيان العلف الناتج والمنصرف</div><table class="fd"><tr><th class="lb">البيـــــان</th>${C.map(c=>`<th class="v" ${TA('feeds',c)}${wd(c)}><span>${E(c.label)}</span></th>`).join('')}</tr>${shown(D.frows).map(row=>`<tr data-row="${E(row.id)}"><td class="lb"${row.h?` style="height:${+row.h}mm"`:''}>${E(row.label)}</td>${C.map(c=>{const v=c.blank||row.blank?'':f[c.id][row.id];return `<td class="n" data-c="${E(c.id)}" data-v="${row.id==='reg'?'':v}"${row.h?` style="height:${+row.h}mm"`:''}>${row.id==='reg'?dg(v,D):nf(v,D.tdec,D)}</td>`}).join('')}</tr>`).join('')}</table>`},
+  inRaw:()=>inTable('الوارد من الخامات','inRaw',X.inRaw,D),inAdd:()=>inTable('الوارد من الإضافات','inAdd',X.inAdd,D)};
  return `<div class="bl">${shown(D.blocks).map(b=>`<div style="width:${Math.min(100,+b.w||100)}%">${B[b.id]()}</div>`).join('')}</div>`}
-function inTable(t,rows,D){const C=shown(D.icols),n=Math.max(+D.inRows||0,rows.length);
- return `<div class="cap">${t}</div><table class="in"><tr>${C.map(c=>`<th${wd(c)}>${E(c.label)}</th>`).join('')}</tr>${Array.from({length:n},(_,i)=>{const r=rows[i];return `<tr>${C.map(c=>`<td class="${c.id==='qty'?'n':''}">${!r||c.blank?'':c.id==='qty'?nf(r.qty,D.tdec,D):c.id==='date'?dfmt(r.date,D):E(r[c.id])}</td>`).join('')}</tr>`}).join('')}</table>`}
+function inTable(t,tid,all,D){const rows=viewRows(tid,all),C=shown(D.icols),n=Math.max(+D.inRows||0,rows.length);
+ return `<div class="cap">${t}${filtered(tid)}</div><table class="in" data-t="${tid}"><tr>${C.map(c=>`<th ${TA('icols',c)}${wd(c)}>${E(c.label)}</th>`).join('')}</tr>${Array.from({length:n},(_,i)=>{const r=rows[i];return `<tr>${C.map(c=>`<td class="${c.id==='qty'?'n':''}" data-c="${E(c.id)}"${c.id==='qty'&&r?` data-v="${r.qty}"`:''}>${!r||c.blank?'':c.id==='qty'?nf(r.qty,D.tdec,D):c.id==='date'?dfmt(r.date,D):E(r[c.id])}</td>`).join('')}</tr>`}).join('')}</table>`}
 const cellOf=(r,c,D)=>c.blank?'':['qty','value','open','inc','out','adj','bal'].includes(c.id)?nf(r[c.id],c.id==='value'?2:D.dec,D):c.id==='price'?nf(r.price,2,D):c.id==='date'?dfmt(r.date,D):E(r[c.id]);
 const AGROUPS={'':'بدون تجميع',item:'الصنف',company:'الشركة',date:'التاريخ',cls:'التصنيف'};
-function addsHtml(X,D){const C=shown(D.dcols),S=shown(D.scols),th=L=>`<tr>${L.map(c=>`<th${wd(c)}>${E(c.label)}</th>`).join('')}</tr>`;
+function addsHtml(X,D){const C=shown(D.dcols),S=shown(D.scols),rows=viewRows('moves',X.rows),sums=viewRows('sum',X.sum),td=(r,c)=>`<td data-c="${E(c.id)}"${['qty','value','price','open','inc','out','adj','bal'].includes(c.id)&&r[c.id]!==''&&!c.blank?` data-v="${r[c.id]}"`:''}>${cellOf(r,c,D)}</td>`,th=(L,list)=>`<tr>${L.map(c=>`<th ${TA(list,c)}${wd(c)}>${E(c.label)}</th>`).join('')}</tr>`;
  /* الإجمالى للوارد بس: التحويل والصرف مش شراء */
- const tot=(L,label)=>{const inc=L.filter(r=>r.type==='وارد');return `<tr class="tt">${C.map((c,i)=>`<td class="n">${c.id==='qty'?nf(inc.reduce((s,r)=>s+r.qty,0),D.dec,D):c.id==='value'?nf(inc.reduce((s,r)=>s+(+r.value||0),0),2,D):i===0?label:''}</td>`).join('')}</tr>`};
- const B={moves(){const g=D.group,keys=g?[...new Set(X.rows.map(r=>r[g]))]:[''];
-   return `<div class="cap">الحركات</div><table>${th(C)}${keys.map(k=>{const L=g?X.rows.filter(r=>r[g]===k):X.rows;return (g?`<tr class="gr"><td colspan="${C.length}">${E(AGROUPS[g])}: ${g==='date'?dfmt(k,D):E(k||'—')}</td></tr>`:'')+L.map(r=>`<tr>${C.map(c=>`<td>${cellOf(r,c,D)}</td>`).join('')}</tr>`).join('')+(g?tot(L,'وارد المجموعة'):'')}).join('')}${tot(X.rows,'إجمالى الوارد')}</table>`},
-  sum:()=>`<div class="cap">ملخص الأرصدة (طن)</div><table>${th(S)}${X.sum.map(r=>`<tr>${S.map(c=>`<td>${cellOf(r,c,D)}</td>`).join('')}</tr>`).join('')}</table>`};
+ const tot=(L,label,k)=>{const inc=L.filter(r=>r.type==='وارد'),q=R3(inc.reduce((s,r)=>s+r.qty,0)),v=R2(inc.reduce((s,r)=>s+(+r.value||0),0));return `<tr class="tt" data-row="${k}">${C.map((c,i)=>`<td class="n" data-c="${E(c.id)}"${c.id==='qty'?` data-v="${q}"`:c.id==='value'?` data-v="${v}"`:''}>${c.id==='qty'?nf(q,D.dec,D):c.id==='value'?nf(v,2,D):i===0?label:''}</td>`).join('')}</tr>`};
+ const B={moves(){const g=D.group,keys=g?[...new Set(rows.map(r=>r[g]))]:[''];
+   return `<div class="cap">الحركات${filtered('moves')}</div><table data-t="moves">${th(C,'dcols')}${keys.map(k=>{const L=g?rows.filter(r=>r[g]===k):rows;return (g?`<tr class="gr"><td colspan="${C.length}">${E(AGROUPS[g])}: ${g==='date'?dfmt(k,D):E(k||'—')}</td></tr>`:'')+L.map(r=>`<tr data-row="${r.type==='وارد'?'inc':'mv'}">${C.map(c=>td(r,c)).join('')}</tr>`).join('')+(g?tot(L,'وارد المجموعة','grp'):'')}).join('')}${tot(rows,'إجمالى الوارد','all')}</table>`},
+  sum:()=>`<div class="cap">ملخص الأرصدة (طن)${filtered('sum')}</div><table data-t="sum">${th(S,'scols')}${sums.map(r=>`<tr>${S.map(c=>td(r,c)).join('')}</tr>`).join('')}</table>`};
  return `<div class="bl">${shown(D.blocks).map(b=>`<div style="width:${Math.min(100,+b.w||100)}%">${B[b.id]()}</div>`).join('')}</div>`}
 /* Excel بنفس العناوين والألوان والحدود. الجداول تحت بعض */
 function sheetXlsx(box,D,name){const col=n=>{let s='';while(n){const r=(n-1)%26;s=String.fromCharCode(65+r)+s;n=(n-1-r)/26}return s},hex=c=>'FF'+c.slice(1).toUpperCase(),grid=[],merges=[];let r=0,max=1;
  const put=(y,x,v,s)=>{(grid[y]||(grid[y]=[]))[x]={v,s};max=Math.max(max,x+1)};
+ const FX={},refOf=new Map();
  const line=(t,s,span)=>{put(r,0,t,s);if(span>1)merges.push('A'+(r+1)+':'+col(span)+(r+1));r++};
  const width=Math.max(1,...[...box.querySelectorAll('table')].map(t=>[...t.rows[0].cells].reduce((n,c)=>n+c.colSpan,0)));
  for(const t of [box.querySelector('.rt'),box.querySelector('h1')])if(t.textContent.trim())line(t.textContent.trim(),3,width);r++;
  box.querySelectorAll('.bl>div').forEach(b=>{const cap=b.querySelector('.cap');if(cap)line(cap.textContent,3,width);
-  b.querySelectorAll('table').forEach(t=>{const used={};[...t.rows].forEach((tr,i)=>{let x=0;for(const c of tr.cells){while(used[(r+i)+','+x])x++;const v=c.textContent.trim(),num=v.replace(/,/g,'');
-      for(let a=0;a<c.rowSpan;a++)for(let z=0;z<c.colSpan;z++){used[(r+i+a)+','+(x+z)]=1;put(r+i+a,x+z,a||z?'':/^-?\d+(\.\d+)?$/.test(num)?Number(num):v,c.classList.contains('pad')?0:c.tagName==='TH'?2:1)}
-      if(c.rowSpan>1||c.colSpan>1)merges.push(col(x+1)+(r+i+1)+':'+col(x+c.colSpan)+(r+i+c.rowSpan));x+=c.colSpan}});r+=t.rows.length+1})});
+  b.querySelectorAll('table').forEach(t=>{const used={};refOf.clear();[...t.rows].forEach((tr,i)=>{let x=0;for(const c of tr.cells){while(used[(r+i)+','+x])x++;const v=c.textContent.trim(),raw=c.dataset.v,num=raw!==undefined&&raw!==''?raw:v.replace(/,/g,'');refOf.set(c,col(x+1)+(r+i+1));
+      for(let a=0;a<c.rowSpan;a++)for(let z=0;z<c.colSpan;z++){used[(r+i+a)+','+(x+z)]=1;put(r+i+a,x+z,a||z?'':/^-?\d+(\.\d+)?$/.test(num)?Number(num):v,c.classList.contains('pad')?0:c.tagName==='TH'?2:raw!==undefined&&raw!==''?4:1)}
+      if(c.rowSpan>1||c.colSpan>1)merges.push(col(x+1)+(r+i+1)+':'+col(x+c.colSpan)+(r+i+c.rowSpan));x+=c.colSpan}});const vals=ref=>{const m=/^([A-Z]+)(\d+)$/.exec(ref),x=[...m[1]].reduce((n,ch)=>n*26+ch.charCodeAt(0)-64,0)-1;return grid[m[2]-1]?.[x]?.v};Object.assign(FX,xlFormulas(t,c=>refOf.get(c),vals));r+=t.rows.length+1})});
  const sg=box.querySelector('.sg');if(sg)[...sg.children].forEach((b,i,a)=>put(r,Math.floor(i*width/a.length),b.textContent,3));
  const X=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
- const sheet=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="${D.fit?1:0}"/></sheetPr><sheetViews><sheetView workbookViewId="0" rightToLeft="1"/></sheetViews><cols><col min="1" max="1" width="16" customWidth="1"/>${max>1?`<col min="2" max="${max}" width="${max>14?6.5:14}" customWidth="1"/>`:''}</cols><sheetData>${Array.from(grid,(row,y)=>row?`<row r="${y+1}">${Array.from(row,(c,x)=>{if(!c)return '';const ref=col(x+1)+(y+1);return typeof c.v==='number'?`<c r="${ref}" s="${c.s}"><v>${c.v}</v></c>`:`<c r="${ref}" s="${c.s}" t="inlineStr"><is><t xml:space="preserve">${X(c.v)}</t></is></c>`}).join('')}</row>`:'').join('')}</sheetData>${merges.length?`<mergeCells count="${merges.length}">${merges.map(m=>`<mergeCell ref="${m}"/>`).join('')}</mergeCells>`:''}${xlsxPage(D)}</worksheet>`;
+ const sheet=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="${D.fit?1:0}"/></sheetPr><sheetViews><sheetView workbookViewId="0" rightToLeft="1"/></sheetViews><cols><col min="1" max="1" width="16" customWidth="1"/>${max>1?`<col min="2" max="${max}" width="${max>14?6.5:14}" customWidth="1"/>`:''}</cols><sheetData>${Array.from(grid,(row,y)=>row?`<row r="${y+1}">${Array.from(row,(c,x)=>{if(!c)return '';const ref=col(x+1)+(y+1);return FX[ref]?`<c r="${ref}" s="4"><f>${X(FX[ref])}</f><v>${+c.v||0}</v></c>`:typeof c.v==='number'?`<c r="${ref}" s="${c.s}"><v>${c.v}</v></c>`:`<c r="${ref}" s="${c.s}" t="inlineStr"><is><t xml:space="preserve">${X(c.v)}</t></is></c>`}).join('')}</row>`:'').join('')}</sheetData>${merges.length?`<mergeCells count="${merges.length}">${merges.map(m=>`<mergeCell ref="${m}"/>`).join('')}</mergeCells>`:''}${xlsxPage(D)}</worksheet>`;
  const al='<alignment horizontal="center" vertical="center" wrapText="1"/>',br='<border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/><diagonal/></border>';
- const styles=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="3"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><color rgb="${hex(D.headFg)}"/><name val="Arial"/></font><font><b/><sz val="13"/><name val="Arial"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="${hex(D.headBg)}"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>${br}</borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="4"><xf fontId="0" fillId="0" borderId="0"/><xf fontId="0" fillId="0" borderId="1" applyBorder="1" applyAlignment="1">${al}</xf><xf fontId="1" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">${al}</xf><xf fontId="2" fillId="0" borderId="0" applyFont="1" applyAlignment="1">${al}</xf></cellXfs></styleSheet>`;
+ const styles=`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="${D.zero?'#,##0.###':'#,##0.###;-#,##0.###;'}"/></numFmts><fonts count="3"><font><sz val="10"/><name val="Arial"/></font><font><b/><sz val="10"/><color rgb="${hex(D.headFg)}"/><name val="Arial"/></font><font><b/><sz val="13"/><name val="Arial"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="${hex(D.headBg)}"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>${br}</borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="5"><xf fontId="0" fillId="0" borderId="0"/><xf fontId="0" fillId="0" borderId="1" applyBorder="1" applyAlignment="1">${al}</xf><xf fontId="1" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">${al}</xf><xf fontId="2" fillId="0" borderId="0" applyFont="1" applyAlignment="1">${al}</xf><xf numFmtId="164" fontId="0" fillId="0" borderId="1" applyNumberFormat="1" applyBorder="1" applyAlignment="1">${al}</xf></cellXfs></styleSheet>`;
  saveBlob(new Blob([zip({'[Content_Types].xml':'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>',
   '_rels/.rels':'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
   'xl/workbook.xml':'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="التقرير" sheetId="1" r:id="rId1"/></sheets></workbook>',
@@ -765,19 +836,23 @@ function studioPanel(host,key,D,locked,items,redraw){
  host.onclick=e=>{const t=e.target.closest('button'),tr=e.target.closest('tr[data-l]');if(!t)return;
   if(t.dataset.add)D[t.dataset.add].push({id:'b'+Date.now(),label:'',show:true,w:'',blank:true});else if(tr&&t.dataset.clear)D[tr.dataset.l][tr.dataset.i][t.dataset.clear]='';
   else if(tr&&t.dataset.m){const L=D[tr.dataset.l],i=+tr.dataset.i,j=i+ +t.dataset.m;if(j<0||j>=L.length)return e.preventDefault();[L[i],L[j]]=[L[j],L[i]]}else if(tr&&t.dataset.del!==undefined)D[tr.dataset.l].splice(+tr.dataset.i,1);else return;e.preventDefault();again();redraw()}}
-async function studioScreen(el,key,opt){let S=await api('x_studio',{report:key}),name=S.active,D=design(key,S.list[name]),X;
+async function studioScreen(el,key,opt){VIEW={};let S=await api('x_studio',{report:key}),name=S.active,D=design(key,S.list[name]),X;
  el.innerHTML=`<div class="rs"><div class="bar rsf noprint">${opt.filters}</div><div class="bar noprint"><label>التصميم <select id="tp"></select></label><button id="pr" class="p">طباعة / PDF</button><button id="xl">Excel</button>${isAdmin()?'<button id="st">استوديو التصميم</button>':''}</div>
- <div class="bar stb noprint" hidden><button data-a="save" class="p">حفظ</button><button data-a="as">حفظ باسم…</button><button data-a="def">تعيين كافتراضى</button><button data-a="lock"></button><button data-a="reset">استعادة الأصلى</button><button data-a="del" class="d">حذف التصميم</button><input id="nn" placeholder="اسم تصميم جديد"></div><div class="stp noprint" hidden></div><p class="warn"></p><style></style><div class="bar noprint pvb"><label>المعاينة <select id="zm"><option value="fit">بعرض الشاشة</option><option value="1">100%</option><option value="1.5">150%</option><option value="0.5">50%</option></select></label><span id="pc"></span></div><div class="pvw"><div class="sheet"></div></div></div>`;
+ <div class="bar stb noprint" hidden><button data-a="save" class="p">حفظ</button><button data-a="as">حفظ باسم…</button><button data-a="def">تعيين كافتراضى</button><button data-a="lock"></button><button data-a="reset">استعادة الأصلى</button><button data-a="del" class="d">حذف التصميم</button><input id="nn" placeholder="اسم تصميم جديد"></div><div class="stp noprint" hidden></div><p class="warn"></p><style></style><div class="bar noprint pvb"><label>المعاينة <select id="zm"><option value="fit">بعرض الشاشة</option><option value="1">100%</option><option value="1.5">150%</option><option value="0.5">50%</option></select></label><label>العرض <select id="vw"><option value="pages">صفحات (زى الطباعة)</option><option value="table">جدول برؤوس مثبتة</option></select></label><span id="pc"></span><button id="clrv">إلغاء الفرز والتصفية</button></div><p class="hint noprint" hidden>اسحب: حد العمود الشمال للعرض · حد الصف السفلى للارتفاع · عنوان العمود للترتيب · عناصر الرأس لمكان تانى · ركن الشعار للحجم. وبعدين «حفظ».</p><div class="pvw"><div class="sheet"></div></div></div>`;
  const q=s=>el.querySelector(s),sheet=q('.sheet'),locked=()=>!!(S.list[name]||{}).locked;
  const zoom=()=>{const v=q('#zm').value,w=paperSize(D)[0]*PXMM;sheet.style.zoom=v==='fit'?Math.min(1,(q('.pvw').clientWidth-18)/w):v};
- const draw=()=>{if(!X||!el.isConnected)return;q('.rs>style').textContent=sheetCss(D);sheet.innerHTML=paginate(q('.rs'),opt.html(X,D),D,opt.when(X,D));q('#pc').textContent='عدد الصفحات: '+sheet.children.length;zoom()};
+ const editing=()=>!q('.stp').hidden&&!locked();
+ const draw=()=>{if(!X||!el.isConnected)return;q('.rs>style').textContent=sheetCss(D);const tbl=q('#vw').value==='table';q('.pvw').classList.toggle('tbl',tbl);sheet.classList.toggle('editing',editing());q('.hint').hidden=!editing();
+  if(tbl){sheet.innerHTML=`<div class="tv"><h3>${E(D.title)} ${E(opt.when(X,D))}</h3>${opt.html(X,D)}</div>`;q('#pc').textContent='';zoom();freeze(sheet)}else{sheet.innerHTML=paginate(q('.rs'),opt.html(X,D),D,opt.when(X,D));q('#pc').textContent='عدد الصفحات: '+sheet.children.length;zoom()}};
+ q('#vw').onchange=draw;q('#clrv').onclick=()=>{VIEW={};draw()};
+ attachInteract(sheet,{D:()=>D,editing,items:()=>X?opt.items(X):{},redraw:changed=>{draw();if(changed)panel()},menu:(t,col,label)=>colMenu(q('.rs'),t,col,label,t==='moves'?X.rows:t==='sum'?X.sum:X[t],draw)});
  q('#zm').onchange=zoom;if(document.fonts){document.fonts.ready.then(draw);setTimeout(()=>document.fonts.ready.then(draw),900)}
- const panel=()=>{if(!q('.stp').hidden)studioPanel(q('.stp'),key,D,locked(),opt.items(X),draw)};
+ const panel=()=>{sheet.classList.toggle('editing',!q('.stp').hidden&&!locked());q('.hint').hidden=!sheet.classList.contains('editing');if(!q('.stp').hidden)studioPanel(q('.stp'),key,D,locked(),opt.items(X),draw)};
  const bar=()=>{q('#tp').innerHTML=['الأصلى',...Object.keys(S.list)].map(n=>`<option value="${E(n)}"${n===name?' selected':''}>${E(n)}${n===S.active?' (افتراضى)':''}</option>`).join('');q('[data-a=lock]').textContent=locked()?'🔓 فتح القفل':'🔒 قفل التصميم'};
  const load=async()=>{X=await api(opt.op,opt.args(el));q('.warn').textContent=X.before?'التاريخ ده قبل تاريخ أرصدة أول المدة.':'';if(opt.after)opt.after(el,X);draw();panel()};
  const pick=async()=>{S=await api('x_studio',{report:key});if(name!=='الأصلى'&&!S.list[name])name='الأصلى';D=design(key,S.list[name]);bar();draw();panel()};
  q('.rsf').onchange=load;q('#tp').onchange=async e=>{name=e.target.value;D=design(key,S.list[name]);bar();draw();panel()};
- q('#pr').onclick=()=>{draw();printSheet(sheet.innerHTML,D)};q('#xl').onclick=()=>sheetXlsx(xlsxSource(opt.html(X,D),D,opt.when(X,D)),D,opt.file(X));
+ q('#pr').onclick=()=>printSheet(paginate(q('.rs'),opt.html(X,D),D,opt.when(X,D)),D);q('#xl').onclick=()=>sheetXlsx(xlsxSource(opt.html(X,D),D,opt.when(X,D)),D,opt.file(X));
  if(isAdmin()){q('#st').onclick=()=>{const h=!q('.stp').hidden;q('.stp').hidden=q('.stb').hidden=h;panel()};
   q('.stb').onclick=async e=>{const a=e.target.dataset.a;if(!a)return;const typed=q('#nn').value.trim();
    if(a==='reset'){if(!await ask('ترجع شكل التصميم للأصلى؟ (مش هيتحفظ غير لما تضغط حفظ)'))return;D=design(key);draw();return panel()}
