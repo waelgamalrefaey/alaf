@@ -1,5 +1,5 @@
-const V='alaf-2.6-c7ba4e',SHELL=['./','index.html','manifest.webmanifest','icon-192.png','icon-512.png'];
-self.addEventListener('install',e=>e.waitUntil(caches.open(V).then(c=>c.addAll(SHELL))));
+const V='alaf-2.8-40fb41',SHELL=['./','index.html','manifest.webmanifest','icon-192.png','icon-512.png'];
+self.addEventListener('install',e=>e.waitUntil(caches.open(V).then(c=>c.addAll(SHELL.map(u=>new Request(u,{cache:'reload'}))))));
 self.addEventListener('message',e=>{if(e.data==='skip')self.skipWaiting()});
 /* التحديث لا يلمس IndexedDB: العمليات المنتظرة تفضل */
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==V&&x!=='alaf-fonts').map(x=>caches.delete(x)))).then(()=>clients.claim())));
