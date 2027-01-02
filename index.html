@@ -93,6 +93,11 @@ main .box:has(>table){max-height:75vh;overflow:auto}main .box>table tr:first-chi
 @media screen{.dsig.noscreen{display:none}}
 .dpanel h4{margin:12px 0 4px;color:#6b7280}.dpanel .icol input[type=number]{width:62px;margin:0;min-height:0;padding:3px}.dpanel .cpk{display:flex;gap:4px;align-items:center}.dpanel .cpk button{padding:2px 8px}
 @media print{.dwarn{display:none!important}}
+
+.sval tr.vshort td{background:#fef3c7;color:#111827}.sval a.vd{color:inherit;font-weight:700}.ask>.card.vcard{max-width:900px;width:100%;margin-inline:auto;max-height:90vh;overflow:auto;white-space:normal}.vcard b{white-space:normal}.vcard table{width:100%}.vcard th,.vcard td{white-space:nowrap;padding:4px 6px}
+.gdlg .cf table{display:table;margin:6px 0}.gdlg .cf td,.gdlg .cf th{white-space:normal;vertical-align:top}
+/* رسالة التأكيد لازم تظهر فوق مركز النظام */
+body .ask{z-index:90}
 </style><script>/* محرك الفرق والدمج - نفس الملف على الجهاز وعلى السيرفر */
 var CORE=(function(){
  var obj=function(v){return v!==null&&typeof v==='object'&&!Array.isArray(v)};
@@ -214,8 +219,8 @@ if(typeof module!=='undefined')module.exports=CORE;
 </script><script>/* طبقة العمل بدون إنترنت + المزامنة + مركز النظام */
 window.LOCAL=true;
 (()=>{
-const APPV='2.8-40fb41';
-let CFG=null,base={},pending=[],view={},subs=[],S={auto:true,every:20,calm:false},meta={undo:[],redo:[],last:'',error:'',failed:0,conflicts:0,od:'',odErr:''},syncing=false,lastGroup=0,odDir=null,waiting=null,chain=Promise.resolve();
+const APPV='3.0-d36f42';
+let CFG=null,base={},pending=[],view={},subs=[],S={auto:true,every:20,calm:false},meta={undo:[],redo:[],last:'',error:'',failed:0,conflicts:0,od:'',odErr:'',log:[],fails:[],tries:0,rev:''},syncing=false,holdUntil=0,retryT=null,linkUser='',lastGroup=0,odDir=null,waiting=null,chain=Promise.resolve();
 const $1=(s,e=document)=>e.querySelector(s);
 const el=h=>{const t=document.createElement('template');t.innerHTML=h.trim();return t.content.firstElementChild};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -253,29 +258,51 @@ async function undoRedo(from){const done=await inApp(async()=>{const stack=meta[
 async function redraw(force){const a=document.activeElement;if(typeof dirty!=='undefined'&&dirty||!force&&a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)){waiting=true;bar();return}
  waiting=null;if(typeof M!=='undefined'&&M){await load();await show(tab)}}
 /* ===== السيرفر ===== */
-async function server(name,p,token){let r;try{r=await fetch(CFG.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({name,p,token}),redirect:'follow',signal:AbortSignal.timeout(60000)});r=await r.json()}catch(e){throw new Error('NET')}
+async function server(name,p,token){const net=why=>{const e=new Error('NET');e.why=why;return e};let res;
+ try{res=await fetch(CFG.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({name,p,token}),redirect:'follow',signal:AbortSignal.timeout(60000)})}
+ catch(e){throw net(e.name==='TimeoutError'?'السيرفر اتأخر أكتر من دقيقة':'تعذر الوصول للسيرفر (النت أو الرابط)')}
+ let r;try{r=await res.json()}catch(e){throw net('السيرفر رد برد غير مفهوم ('+res.status+'). راجع نشر Apps Script')}
  if(r.error)throw new Error(r.error.replace(/^Error: /,''));return r.ok}
 const call_=(n,p)=>server(n,p,CFG.token);
 let timer=null;
 const later=()=>{if(!S.auto)return;clearTimeout(timer);timer=setTimeout(sync,1500)};
-async function sync(manual){
+const addLog=(m,e)=>{const p=m.log&&m.log[0];
+ if(p&&!e.ok&&!p.ok&&p.reason===e.reason)return [{...p,at:e.at,sent:e.sent,n:(p.n||1)+1}].concat(m.log.slice(1));return [e].concat(m.log||[]).slice(0,100)};
+const addFail=(list,e)=>{const p=list[list.length-1];return p&&p.reason===e.reason?list.slice(0,-1).concat({...p,at:e.at,sent:e.sent,n:p.n+1}):list.concat({...e,n:1}).slice(-20)};
+async function sync(manual,full){
  if(syncing||!CFG)return;if(!navigator.onLine){bar();if(manual)msg('مفيش إنترنت. الشغل محفوظ على الجهاز',1);return}
- syncing=true;bar();
- try{const sent=pending.slice(0,200),known={};for(const k in base)known[k]=base[k].ver;
-  const r=await call_('sync',{ops:sent,known,pending:pending.length,failed:meta.failed});
-  await inApp(async()=>{const ids=new Set(r.acked),nb={...base};let changed=false;
-   for(const k in r.docs){nb[k]={ver:r.docs[k].ver,data:JSON.parse(r.docs[k].text)};changed=true}
-   for(const k in nb)if(!r.paths.includes(k)){delete nb[k];changed=true}
-   const np=pending.filter(o=>!ids.has(o.id)),m={...meta,last:r.time,error:'',conflicts:r.conflicts};
+ if(!manual&&Date.now()<holdUntil)return;
+ syncing=true;bar();const t0=Date.now(),sent=pending.slice(0,200),fails=(meta.fails||[]).slice();let out=null;
+ try{const known={};if(!full)for(const k in base)known[k]=base[k].ver;
+  const r=await call_('sync',{ops:sent,known,pending:pending.length,failed:0,fails,rev:!manual&&base['app/config']?meta.rev:'',role:CFG.role});
+  await inApp(async()=>{const ids=new Set(r.acked),nb={...base};
+   for(const k in r.docs)nb[k]={ver:r.docs[k].ver,data:JSON.parse(r.docs[k].text)};
+   if(r.paths)for(const k in nb)if(!r.paths.includes(k))delete nb[k];
+   const np=pending.filter(o=>!ids.has(o.id)),m={...meta,last:r.time,error:'',failed:0,tries:0,fails:(meta.fails||[]).slice(fails.length),rev:r.rev||''};
+   if(!r.same)m.conflicts=r.conflicts;
    if((r.ep||0)!==(meta.ep||0)){m.ep=r.ep||0;m.undo=[];m.redo=[]}
-   await put({base:nb,pending:np,meta:m});const before=CORE.st(view);base=nb;pending=np;meta=m;rebuild();
-   if(r.role!==CFG.role){CFG.role=r.role;window.ROLE=r.role;await put({cfg:CFG})}
-   if(CORE.st(view)!==before){emit();if(subs.length)setTimeout(()=>redraw(),0)}});
-  r.notes.forEach(n=>msg(n,1));if(r.newConflicts)msg('فيه '+r.newConflicts+' تعارض محتاج مراجعة فى مركز النظام',1);else if(manual)msg(pending.length?'باقى '+pending.length:'اتحفظ على السيرفر');
+   const rej=r.rejected||[];
+   if(sent.length||rej.length||fails.length||manual)m.log=addLog(meta,{at:r.time,ok:true,sent:sent.length,ms:Date.now()-t0,rejected:rej.length,conflicts:r.newConflicts||0,reason:rej.map(x=>PATHN(x.path)+': '+x.reason).join(' · ').slice(0,300)});
+   if(r.same){await put({meta:m});meta=m}
+   else{await put({base:nb,pending:np,meta:m});const before=CORE.st(view);base=nb;pending=np;meta=m;rebuild();
+    if(CORE.st(view)!==before){emit();if(subs.length)setTimeout(()=>redraw(),0)}}
+   if(r.role!==CFG.role){CFG.role=r.role;window.ROLE=r.role;meta.rev='';await put({cfg:CFG,meta})}});
+  holdUntil=0;out={sent:sent.length,rejected:(r.rejected||[]).length};
+  r.notes.forEach(n=>msg(n,1));if(r.newConflicts)msg('فيه '+r.newConflicts+' عملية محتاجة مراجعة فى مركز النظام',1);else if(manual)msg(pending.length?'باقى '+pending.length:'اتحفظ على السيرفر');
   oneDrive().catch(()=>{});if(pending.length&&sent.length)setTimeout(sync,300)}
  catch(e){if(e.message==='SESSION'){CFG.token='';await put({cfg:CFG});location.reload();return}
-  meta.failed++;meta.error=e.message==='NET'?'تعذر الوصول للسيرفر':e.message;if(manual)msg(meta.error,1)}
- finally{syncing=false;bar()}}
+  const reason=e.message==='NET'?e.why||'تعذر الوصول للسيرفر':e.message,at=stampNow().slice(0,19);
+  meta.tries=(meta.tries||0)+1;meta.failed=meta.tries;meta.error=reason;
+  meta.fails=addFail(meta.fails||[],{at,reason,sent:sent.length});meta.log=addLog(meta,{at,ok:false,sent:sent.length,ms:Date.now()-t0,reason});
+  await put({meta}).catch(()=>{});
+  /* إعادة المحاولة: 3 ثوانى وتتضاعف لحد 5 دقايق */
+  const wait=Math.min(300000,3000*2**(meta.tries-1));holdUntil=Date.now()+wait;clearTimeout(retryT);if(S.auto)retryT=setTimeout(sync,wait+100);
+  if(manual)msg(reason,1)}
+ finally{syncing=false;bar()}
+ return out}
+async function repair(){for(let i=0;i<600&&syncing;i++)await new Promise(ok=>setTimeout(ok,100));holdUntil=0;meta.rev='';
+ let sent=0,rej=0,r;do{r=await sync(true,true);if(r){sent+=r.sent;rej+=r.rejected}}while(r&&pending.length&&r.sent);
+ return r?'الإصلاح تم: اترفع '+sent+' · باقى '+pending.length+' · مرفوض '+rej:'الإصلاح ما اكتملش: '+(meta.error||'مفيش إنترنت')}
 /* ===== نسخة على فولدر OneDrive ===== */
 const sha=async t=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t)))).map(x=>x.toString(16).padStart(2,'0')).join('');
 const pack=()=>JSON.stringify({app:'alaf-local',version:APPV,at:stampNow().slice(0,19),docs:view});
@@ -317,9 +344,20 @@ function decorate(){document.querySelectorAll('input[data-p]').forEach(i=>{const
  let s=i.nextElementSibling;if(!s||!s.classList.contains('pcw')){if(!h)return;s=el('<span class="pcw"></span>');i.after(s)}if(s.innerHTML!==h)s.innerHTML=h})}
 /* ===== مركز النظام ===== */
 const TABS={sync:'المزامنة',conf:'التعارضات',wipe:'إدارة البيانات',dev:'الأجهزة',users:'المستخدمين',bk:'النسخ الاحتياطية',price:'تغير الأسعار',health:'صحة النظام'};
-const PATHN=p=>p.startsWith('days/')?'يومية '+p.slice(5):p.startsWith('txn/')?({add:'إضافات',cash:'نقدية',exp:'مصروفات',prod:'إنتاج',raw:'خامات'}[p.slice(4,-8)]||p)+' '+p.slice(-7):({'app/config':'العملاء والأصناف والإعدادات','app/prices':'الأسعار','app/recipes':'التركيبات','app/extra':'إعدادات إضافية'}[p]||p);
+const PATHN=p=>p.startsWith('days/')?'يومية '+p.slice(5):p.startsWith('app/plan-')?'خطة الإنتاج '+p.slice(9):p.startsWith('txn/')?({adj:'تسويات وتحويلات',add:'إضافات',cash:'نقدية',exp:'مصروفات',prod:'إنتاج',raw:'خامات'}[p.slice(4,-8)]||p)+' '+p.slice(-7):({'app/config':'العملاء والأصناف والإعدادات','app/prices':'الأسعار','app/recipes':'التركيبات','app/extra':'إعدادات إضافية'}[p]||p);
 const KIND={'same-field':'نفس الحقل اتعدل من جهازين','delete-edit':'اتمسح على جهاز واتعدل على التانى','edit-delete':'محاولة حذف سجل اتعدل','rejected':'عملية اترفضت'};
-const short=v=>v===undefined||v===null?'—':typeof v==='object'?JSON.stringify(v).slice(0,140):String(v);
+const FIELD={qty:'الكمية',price:'السعر',company:'الشركة',item:'الصنف',date:'التاريخ',value:'القيمة',vat:'الضريبة',wht:'خصم المنبع',desc:'البيان',type:'النوع',note:'ملاحظة',reg:'رقم التسجيل',name:'الاسم',address:'العنوان',district:'المركز',tax:'الرقم الضريبى',phone:'التليفون',seq:'المسلسل',customer_id:'العميل',deleted:'محذوف',q:'الأصناف',at:'وقت التعديل',by:'بواسطة',cost:'التكلفة',store:'المخزن',inv:'رقم الفاتورة',lines:'سندات اليوم',rows:'الحركات',prices:'الأسعار',customers:'العملاء',items:'المنتجات',recipes:'التركيبات',open:'أول المدة',oprice:'سعر أول المدة',active:'مفعل',product:'المنتج',no:'رقم اللوط',tons:'الطن',id:'رقم'};
+const itemName=id=>((((view['app/config']||{}).items)||[]).find(i=>String(i.id)===String(id))||{}).name;
+const custName=id=>((((view['app/config']||{}).customers)||[]).find(c=>String(c.id)===String(id))||{}).name;
+function short(v){if(v===undefined||v===null||v==='')return '—';if(Array.isArray(v))return v.length+' عنصر';
+ if(typeof v!=='object')return String(v);
+ return Object.keys(v).filter(k=>!['id','at','by','backup','deleted'].includes(k)).slice(0,12).map(k=>{const x=v[k];
+  return (k==='customer_id'?'العميل: '+(custName(x)||x):k==='q'?Object.keys(x||{}).map(i=>(itemName(i)||i)+' '+(typeof x[i]==='object'?short(x[i]):x[i])).join('، '):(FIELD[k]||itemName(k)||k)+': '+short(x))}).join(' · ')||'—'}
+function where(path,k){let cur=view[path];const out=[];
+ for(const s of k||[]){if(Array.isArray(s)){const key=String(s[1]),e=s[0]==='#'&&Array.isArray(cur)?cur.find(x=>CORE.key(x)===key):null;
+    if(e)out.push([e.seq&&'مسلسل '+e.seq,e.customer_id&&custName(e.customer_id),e.date,e.company,e.item,e.name,e.desc].filter(Boolean).slice(0,4).join(' - ')||key.slice(1));else out.push(key.slice(1));cur=e}
+  else{out.push(FIELD[s]||itemName(s)||s);cur=cur?cur[s]:undefined}}
+ return out.join(' ← ')}
 async function center(t){let d=$1('.gdlg.center');if(!d){d=el('<div class="gdlg center"><div><nav></nav><section></section></div></div>');document.body.append(d);d.onclick=e=>{if(e.target===d)d.remove()}}
  const nav=$1('nav',d),box=$1('section',d),admin=CFG.role==='admin';nav.innerHTML='';
  for(const k in TABS){if(!admin&&['conf','wipe','dev','users','health'].includes(k))continue;const b=el(`<button class="${k===t?'p':''}">${TABS[k]}</button>`);b.onclick=()=>center(k);nav.append(b)}
@@ -331,21 +369,39 @@ async function center(t){let d=$1('.gdlg.center');if(!d){d=el('<div class="gdlg 
   set(`<p><b>${esc(state()[1])}</b></p><p>عمليات فى الانتظار: ${pending.length} · آخر حفظ على السيرفر: ${esc(meta.last||'—')}${meta.error?'<br>آخر خطأ: '+esc(meta.error):''}</p>
   <label><input type="checkbox" id="au" ${S.auto?'checked':''}> الرفع التلقائى للسيرفر</label><label>فحص تعديلات الأجهزة كل <input type="number" id="ev" min="10" max="600" value="${S.every}"> ثانية</label><label><input type="checkbox" id="ca" ${S.calm?'checked':''}> تقليل الحركة</label>
   <p>المستخدم: ${esc(CFG.name)} · الجهاز: ${esc(CFG.devName)} (رقم ${CFG.devNo}) · المساحة المستخدمة: ${est.usage?(est.usage/1048576).toFixed(1)+' MB':'—'}</p>
-  <div><button class="p" id="go">حفظ ومزامنة الآن</button> ${admin?'<label class="file">استيراد "بيانات العلف.json" الأحدث<input type="file" id="imp" accept=".json" hidden></label>':''} <button id="pw">تغيير كلمة السر</button> <button id="out">خروج من الجهاز</button> <span>الإصدار ${APPV}</span></div>`);
+  <div><button class="p" id="go">حفظ ومزامنة الآن</button> <button id="fix">إصلاح المزامنة</button> ${admin?'<label class="file">استيراد "بيانات العلف.json" الأحدث<input type="file" id="imp" accept=".json" hidden></label>':''} <button id="pw">تغيير كلمة السر</button> <button id="out">خروج من الجهاز</button> <span>الإصدار ${APPV}</span></div><p id="fr"></p>
+  ${pending.length?'<h4>عمليات لسه ما اترفعتش</h4><table class="pend"><tr><th>الشاشة</th><th>السجل</th><th>العملية</th><th>وقتها</th></tr>'+pending.slice(0,50).map(o=>`<tr><td>${esc(PATHN(o.path))}</td><td>${esc(where(o.path,o.k))}</td><td>${o.v===undefined?'حذف':o.o===undefined?'إضافة':'تعديل'}</td><td>${esc(o.at||'')}</td></tr>`).join('')+'</table>':''}
+  <h4>سجل المزامنة على الجهاز ده</h4><table class="slog"><tr><th>الوقت</th><th>الحالة</th><th>عمليات</th><th>التفاصيل</th></tr>${(meta.log||[]).slice(0,30).map(l=>`<tr><td>${esc(l.at)}</td><td>${l.ok?(l.rejected?'⚠️ فيه مرفوض':l.conflicts?'⚠️ تعارض':'✅ تمت'):'❌ فشلت'+(l.n>1?' ×'+l.n:'')}</td><td>${l.sent}</td><td>${esc(l.reason||'')}</td></tr>`).join('')||'<tr><td colspan="4">لسه مفيش</td></tr>'}</table>
+  ${admin?'<button id="sl">سجل كل الأجهزة (من السيرفر)</button><div id="slbox"></div>':''}`);
   const keep=async()=>{S={auto:$1('#au',box).checked,every:Math.min(600,Math.max(10,+$1('#ev',box).value||20)),calm:$1('#ca',box).checked};await put({settings:S});calm();tick()};
   box.querySelectorAll('#au,#ev,#ca').forEach(i=>i.onchange=keep);on('#go',()=>sync(true).then(()=>center('sync')));
-  on('#out',async()=>{if(pending.length)return msg('فيه '+pending.length+' عملية لسه ما اترفعتش. ارفعها الأول',1);if(!await ask('تخرج من الجهاز ده؟ البيانات المحلية هتتمسح من عليه'))return;await call_('logout').catch(()=>{});await put({cfg:{url:CFG.url,dev:CFG.dev},base:{},pending:[],meta:{...meta,undo:[],redo:[]}});location.reload()});
+  on('#fix',async()=>{const t=await repair();await center('sync');const p=$1('.gdlg.center #fr');if(p)p.textContent=t});
+  if(admin)on('#sl',async()=>{const l=await call_('synclog');$1('#slbox',box).innerHTML='<table><tr><th>الوقت</th><th>المستخدم</th><th>الجهاز</th><th>الحالة</th><th>أُرسل</th><th>تمت</th><th>تعارض</th><th>مرفوض</th><th>السبب</th></tr>'+(l.map(x=>'<tr>'+[x.time,x.user,x.device,x.status,x.sent,x.ok,x.conflict,x.rejected,x.reason].map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')||'<tr><td colspan="9">لسه مفيش</td></tr>')+'</table>'});
+  on('#out',async()=>{if(pending.length)return msg('فيه '+pending.length+' عملية لسه ما اترفعتش. ارفعها الأول',1);if(!await ask('تخرج من الجهاز ده؟ البيانات المحلية هتتمسح من عليه'))return;await call_('logout').catch(()=>{});await put({cfg:{url:CFG.url,dev:CFG.dev},base:{},pending:[],meta:{...meta,undo:[],redo:[],log:[],fails:[],rev:'',tries:0,failed:0,error:''}});location.reload()});
   on('#pw',async()=>{const v=await form('تغيير كلمة السر',[['old','الحالية','password'],['pw','الجديدة (8 على الأقل)','password']]);if(v){await call_('password',v);msg('اتغيرت')}});
   const imp=$1('#imp',box);if(imp)imp.onchange=async()=>{try{const j=JSON.parse(await imp.files[0].text());if(j.app!=='alaf-local'||!j.docs['app/config'])throw 0;
     if(!await ask('هيضاف الجديد من الملف فقط. مفيش حاجة هتتمسح، ولو قيمة مختلفة عن الموجود هتفضل الموجودة. تكمل؟'))return;
     await inApp(async()=>{for(const k in j.docs){const cur=view[k],t=CORE.cp(cur||{});CORE.diff(k,cur,j.docs[k]).forEach(o=>{if(o.v!==undefined&&o.o===undefined)CORE.apply(t,o,[])});await local(k,t)}emit()});await redraw(true);msg('تم الاستيراد');sync(true)}catch(e){msg('الملف مش صالح',1)}}}
- if(t==='conf'){const list=await call_('conflicts');set(list.length?'':'<p>مفيش تعارضات.</p>');list.forEach(c=>{const o=c.op||{},row=el(`<div class="cf"><b>${esc(KIND[c.kind]||c.kind)}</b> · ${esc(PATHN(c.path))}<br><small>${esc(c.device)} · ${esc(c.user)} · ${esc(c.time)} · الحقل: ${esc((o.k||[]).map(s=>Array.isArray(s)?s[1].slice(1):s).join(' / '))}</small><br>الموجود حاليا: <code>${esc(short(c.current))}</code><br>التعديل التانى: <code>${esc(o.v===undefined?'حذف':short(o.v))}</code><br><button data-c="keep">أبقى الموجود</button> ${c.kind==='rejected'?'':'<button data-c="mine">طبّق التعديل التانى</button>'}</div>`);box.append(row);row.querySelectorAll('button').forEach(b=>b.onclick=async()=>{try{await call_('resolve',{id:c.id,choice:b.dataset.c});await sync();center('conf')}catch(e){msg(e.message,1)}})})}
+ if(t==='conf'){const list=await call_('conflicts');set(list.length?'':'<p>مفيش تعارضات ولا عمليات مرفوضة.</p>');list.forEach(c=>{const o=c.op||{},rj=c.kind==='rejected';
+  const row=el(`<div class="cf"><b>${esc(KIND[c.kind]||c.kind)}</b> · ${esc(PATHN(c.path))}<br><small>${esc(c.device)} · ${esc(c.user)} · ${esc(c.time)}</small><br><small>${esc(where(c.path,o.k))}</small>
+   ${rj?`<table><tr><th>سبب الرفض</th><td>${esc(c.current)}</td></tr><tr><th>العملية</th><td>${o.v===undefined?'حذف: '+esc(short(o.o)):(o.o===undefined?'إضافة: ':'تعديل من '+esc(short(o.o))+' إلى ')+esc(short(o.v))}</td></tr></table>`
+   :`<table><tr><th>الموجود على السيرفر</th><th>تعديل الجهاز</th></tr><tr><td>${esc(short(c.current))}</td><td>${o.v===undefined?'حذف':esc(short(o.v))}</td></tr></table>`}
+   <button data-c="keep">${rj?'تجاهلها':'أبقى الموجود'}</button> <button data-c="${rj?'retry':'mine'}">${rj?'إعادة تنفيذ':'طبّق تعديل الجهاز'}</button></div>`);
+  box.append(row);row.querySelectorAll('button').forEach(b=>b.onclick=async()=>{try{
+    if(b.dataset.c==='retry'&&!await ask(/اتمسح/.test(c.current)?'القسم ده اتمسح بقصد. إعادة التنفيذ هترجع البيانات دى. متأكد؟':'تعيد تنفيذ العملية دى بصلاحيتك كمدير؟'))return;
+    const r=await call_('resolve',{id:c.id,choice:b.dataset.c});await sync(true);if(r&&r.status==='already')msg('العملية كانت متنفذة قبل كده، اتقفلت من غير تكرار');await center('conf')}catch(e){msg(e.message,1)}})})}
  if(t==='wipe')await wipeTab(box);
- if(t==='dev'){const list=await call_('devices');set('<table><tr><th>الجهاز</th><th>المستخدم</th><th>آخر اتصال</th><th>منتظر</th><th>فشل</th><th>تعارضات</th><th></th></tr>'+list.map(x=>`<tr><td>${esc(x.name)} (${x.no})</td><td>${esc(x.user)}</td><td>${esc(x.contact)}</td><td>${x.pending}</td><td>${x.failed}</td><td>${x.conflicts}</td><td>${x.revoked?'موقوف':x.id===CFG.dev?'الحالى':`<button data-id="${esc(x.id)}">إيقاف</button>`}</td></tr>`).join('')+'</table><p>المنتظر والفشل حسب آخر مرة الجهاز اتصل فيها.</p>');
-  on('[data-id]',async b=>{if(await ask('توقف الجهاز ده؟')){await call_('revoke',{id:b.dataset.id});center('dev')}})}
- if(t==='users'){const list=await call_('users');set('<table>'+list.map(u=>`<tr><td>${esc(u.name)}</td><td>${{admin:'مدير',entry:'إدخال',view:'عرض'}[u.role]}</td><td>${u.active?'مفعل':'موقوف'}</td><td><button data-n="${esc(u.name)}">تعديل</button></td></tr>`).join('')+'</table><button class="p" id="nu">مستخدم جديد</button>');
-  const edit=async u=>{const v=await form(u?'تعديل '+u.name:'مستخدم جديد',[['name','الاسم','text',u?.name],['role','الصلاحية','select',u?.role||'entry',[['admin','مدير'],['entry','إدخال'],['view','عرض']]],['pw',u?'كلمة سر جديدة (سيبها فاضية لو مش هتغير)':'كلمة السر','password'],['active','مفعل','checkbox',u?u.active:true]]);if(v){await call_('save_user',v);center('users')}};
-  on('#nu',()=>edit());on('[data-n]',b=>edit(list.find(u=>u.name===b.dataset.n)))}
+ if(t==='dev'){const list=await call_('devices');const stt=x=>x.wait?'⏳ مستنى اعتماد':x.revoked?'⛔ موقوف':x.session?'✅ داخل':'خارج';
+  set('<table class="devs"><tr><th>الجهاز</th><th>المستخدم</th><th>آخر اتصال</th><th>الحالة</th><th>منتظر</th><th>مرفوض</th><th>تعارضات</th><th></th></tr>'+list.map(x=>`<tr><td>${esc(x.name)} (${x.no})</td><td>${esc(x.user)}</td><td>${esc(x.contact)}</td><td>${stt(x)}</td><td>${x.pending}</td><td>${x.rejected||0}</td><td>${x.conflicts}</td><td>${x.id===CFG.dev?'الجهاز الحالى':x.wait?`<button class="p" data-en="${esc(x.id)}">اعتماد</button> <button data-id="${esc(x.id)}">رفض</button>`:x.revoked?`<button data-en="${esc(x.id)}">تفعيل</button>`:`<button data-id="${esc(x.id)}">إيقاف</button>`}</td></tr>`).join('')+'</table><p>أى جهاز جديد لغير المدير بيستنى اعتمادك. «المنتظر» حسب آخر مرة الجهاز اتصل فيها.</p>');
+  on('[data-id]',async b=>{if(await ask('توقف الجهاز ده؟ مش هيقدر يدخل تانى غير لما تفعله')){await call_('revoke',{id:b.dataset.id});await center('dev')}});
+  on('[data-en]',async b=>{await call_('enable',{id:b.dataset.en});msg('تم. المستخدم يسجل دخول من الجهاز');await center('dev')})}
+ if(t==='users'){const list=await call_('users');const link=n=>location.origin+location.pathname+'#u='+encodeURIComponent(n)+'&s='+encodeURIComponent(CFG.url);
+  set('<table class="usr"><tr><th>المستخدم</th><th>الصلاحية</th><th>الحالة</th><th>ينتهى</th><th>أجهزة داخلة</th><th></th></tr>'+list.map(u=>`<tr><td>${esc(u.name)}</td><td>${{admin:'مدير',entry:'إدخال',view:'عرض'}[u.role]}</td><td>${!u.active?'موقوف':u.expired?'انتهت صلاحيته':'مفعل'}</td><td>${esc(u.until||'—')}</td><td>${u.sessions??''}</td><td><button data-n="${esc(u.name)}">تعديل</button> <button data-l="${esc(u.name)}">نسخ رابط الدخول</button> <button data-o="${esc(u.name)}">خروج من كل الأجهزة</button></td></tr>`).join('')+'</table><button class="p" id="nu">مستخدم جديد</button> <button id="al">سجل الدخول</button><div id="albox"></div><p>الرابط بيملا اسم المستخدم بس، ولازم كلمة السر. مستخدم «إدخال» أو «عرض» لسه بيشوف كل البيانات ما عدا المرتبات (الصلاحيات التفصيلية فى المرحلة الجاية).</p>');
+  const edit=async u=>{const v=await form(u?'تعديل '+u.name:'مستخدم جديد',[['name','الاسم','text',u?.name],['role','الصلاحية','select',u?.role||'entry',[['admin','مدير'],['entry','إدخال'],['view','عرض']]],['pw',u?'كلمة سر جديدة (سيبها فاضية لو مش هتغير)':'كلمة السر (8 على الأقل)','password'],['until','ينتهى يوم (اختيارى)','date',u?.until||''],['active','مفعل','checkbox',u?u.active:true]],u?'تغيير كلمة السر أو الصلاحية أو التعطيل بيخرج أجهزته المفتوحة.':'');if(v){await call_('save_user',v);msg('اتحفظ على السيرفر');await center('users')}};
+  on('#nu',()=>edit());on('[data-n]',b=>edit(list.find(u=>u.name===b.dataset.n)));
+  on('[data-l]',async b=>{const l=link(b.dataset.l);try{await navigator.clipboard.writeText(l);msg('اتنسخ رابط '+b.dataset.l)}catch(e){prompt('انسخ الرابط',l)}});
+  on('[data-o]',async b=>{if(await ask('تخرج «'+b.dataset.o+'» من كل الأجهزة؟')){await call_('logout_user',{name:b.dataset.o});msg('تم');await center('users')}});
+  on('#al',async()=>{const l=await call_('authlog');$1('#albox',box).innerHTML='<table><tr><th>الوقت</th><th>المستخدم</th><th>الجهاز</th><th>الحدث</th><th>التفاصيل</th></tr>'+(l.map(x=>'<tr>'+[x.time,x.user,x.device,x.event,x.reason].map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')||'<tr><td colspan="5">لسه مفيش</td></tr>')+'</table>'})}
  if(t==='bk'){let list=[],err='';if(admin)try{list=await call_('backups')}catch(e){err='قائمة Drive محتاجة إنترنت'}
   set(`<h4>Google Drive (تلقائى كل يوم الساعة 2 ليلا، وأسبوعى الجمعة)</h4>${admin?`<button class="p" id="db">نسخة على Drive الآن</button> <select id="ls">${list.map(n=>'<option>'+esc(n)+'</option>').join('')}</select> <button id="rs">استعادة</button> <button id="rt">عدد النسخ المحفوظة</button> <span>${err}</span>`:'<p>للمدير فقط.</p>'}
   <h4>OneDrive (فولدر على الكمبيوتر)</h4>${window.showDirectoryPicker?`<p>${odDir?'الفولدر: '+esc(odDir.name)+' · آخر نسخة تلقائية: '+esc(meta.od||'—'):'اختار فولدر جوه OneDrive، وبرنامج OneDrive هو اللى يرفعه.'} ${meta.odErr?'<br>'+esc(meta.odErr):''}</p><button id="pk">اختيار الفولدر</button> <button id="on">نسخة الآن</button>`:'<p>متاح على Chrome أو Edge على الكمبيوتر.</p>'}
@@ -362,7 +418,7 @@ async function center(t){let d=$1('.gdlg.center');if(!d){d=el('<div class="gdlg 
  if(t==='health'){const t0=performance.now(),h=await call_('health'),ms=Math.round(performance.now()-t0),est=await navigator.storage?.estimate?.()||{},persisted=await navigator.storage?.persisted?.();
   const row=(a,b,ok)=>`<tr><td>${a}</td><td>${esc(b)}</td><td>${ok===undefined?'':ok?'✅':'⚠️'}</td></tr>`;
   set('<table>'+row('السيرفر','رد فى '+ms+' ms · إصدار '+h.server,true)+row('النسخ اليومى',h.trigger?'مفعل':'غير مفعل - شغل install',h.trigger)+row('آخر نسخة ناجحة',h.lastBackup||'لسه',!!h.lastBackup)+row('خطأ النسخ',h.backupError||'مفيش',!h.backupError)+row('عدد النسخ على Drive',h.backups)+row('حجم الجدول',h.cells.toLocaleString('en')+' من '+h.cellsLimit.toLocaleString('en')+' خلية',h.cells<h.cellsLimit*.7)+row('تعارضات مفتوحة',h.conflicts,!h.conflicts)+row('عمليات منتظرة هنا',pending.length,pending.length<50)+row('تخزين الجهاز',(est.usage/1048576||0).toFixed(1)+' MB',true)+row('حماية التخزين من المسح',persisted?'مفعلة':'المتصفح لم يمنحها',!!persisted)+row('العمل بدون إنترنت',navigator.serviceWorker?.controller?'جاهز':'يجهز بعد إعادة فتح الصفحة',!!navigator.serviceWorker?.controller)+'</table>')}
- }catch(e){box.textContent=e.message==='NET'?'الشاشة دى محتاجة إنترنت.':e.message}}
+ }catch(e){box.textContent=e.message==='NET'?'الشاشة دى محتاجة إنترنت.':/غير معروف/.test(e.message)?'السيرفر لسه قديم: حدّث كود Google (Code.gs) وانشر إصدار جديد.':e.message}}
 /* ===== إدارة ومسح البيانات ===== */
 async function wipeTab(box){
  if(!navigator.onLine){box.textContent='المسح محتاج إنترنت.';return}
@@ -395,18 +451,22 @@ let pt=null;const tick=()=>{clearInterval(pt);pt=setInterval(()=>{if(S.auto&&!do
 async function signIn(){let err='';
  for(;;){
   if(!CFG.url){const v=await form('ربط السيرفر',[['url','رابط الـ Web app من Apps Script','url']],err);if(!v)continue;if(!/^https?:\/\//.test(v.url)){err='رابط غير صحيح';continue}CFG.url=v.url.trim()}
-  try{const s=await server('status',{});const F=[['name','اسم المستخدم','text'],['pw','كلمة السر','password'],['devName','اسم الجهاز (مثلا: كمبيوتر الشركة)','text',CFG.devName||'']];
+  try{const s=await server('status',{});const F=[['name','اسم المستخدم','text',linkUser],['pw','كلمة السر','password'],['devName','اسم الجهاز (مثلا: كمبيوتر الشركة)','text',CFG.devName||'']];
    const v=await form(s.setup?'أول تشغيل: حساب المدير':'تسجيل الدخول',s.setup?[['code','كود الإعداد','text'],...F]:F,err);if(!v){CFG.url='';err='';continue}
-   const r=await server(s.setup?'setup':'login',{...v,dev:CFG.dev});Object.assign(CFG,{token:r.token,name:r.name,role:r.role,devNo:r.devNo,devName:v.devName||'جهاز'});await put({cfg:CFG});return}
+   const r=await server(s.setup?'setup':'login',{...v,dev:CFG.dev});Object.assign(CFG,{token:r.token,name:r.name,role:r.role,devNo:r.devNo,devName:v.devName||'جهاز'});meta.rev='';meta.tries=0;meta.error='';holdUntil=0;await put({cfg:CFG,meta});return}
   catch(e){err=e.message==='NET'?'تعذر الوصول للسيرفر. اتأكد من الرابط والإنترنت':e.message;if(e.message==='NET'){const ok=await form('مشكلة اتصال',[],err);if(!ok)CFG.url=''}}}}
 async function start(){
  CFG=await get('cfg')||{dev:uid(),url:''};base=await get('base')||{};pending=await get('pending')||[];meta={...meta,...await get('meta')};S={...S,...await get('settings')};odDir=await get('od')||null;
+ const L=new URLSearchParams(location.hash.slice(1)),s=L.get('s')||'';linkUser=L.get('u')||'';
+ if(linkUser){if(!CFG.url&&(/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(s)||s.startsWith(location.origin+'/')))CFG.url=s;history.replaceState(null,'',location.pathname+location.search)}
  await put({cfg:CFG});calm();
+ const other=linkUser&&CFG.token&&CFG.name!==linkUser;
  if(!CFG.token)await signIn();
+ if(other)setTimeout(()=>msg('الجهاز ده داخل باسم «'+CFG.name+'». لتغيير المستخدم: مركز النظام ← خروج من الجهاز',1),1500);
  window.ROLE=CFG.role;window.UNAME=CFG.name;window.DEVNO=CFG.devNo;rebuild();
  while(!base['app/config']){await sync(true);if(!base['app/config'])await form('أول مزامنة',[],meta.error||'محتاجة إنترنت. اضغط موافق للمحاولة تانى')}
  navigator.storage?.persist?.();
- addEventListener('online',()=>sync());addEventListener('offline',bar);addEventListener('focus',()=>sync());document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
+ addEventListener('online',()=>{holdUntil=0;sync()});addEventListener('offline',bar);addEventListener('focus',()=>sync());document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
  addEventListener('keydown',e=>{if(!(e.ctrlKey||e.metaKey))return;const typing=/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)||e.target.isContentEditable;
   if(e.code==='KeyK'){e.preventDefault();palette()}if(typing)return;if(e.code==='KeyZ'){e.preventDefault();undoRedo(e.shiftKey?'redo':'undo')}if(e.code==='KeyY'){e.preventDefault();undoRedo('redo')}});
  /* لو فى أكتر من تبويب مفتوح: واحد بس يشتغل */
@@ -766,7 +826,7 @@ function yearClose(p,u){need(M.user.role==='admin','للمدير فقط');const 
 function renMat(p,u){need(M.user.role==='admin','للمدير فقط');const a=p.name,b=String(p.to||'').trim().replace(/\s+/g,' '),R=DB.recipes;need(R.materials.includes(a),'الخامة مش موجودة');need(a!=='البلاستيك','البلاستيك اسمه ثابت علشان حساب الشكاير');need(b,'اكتب الاسم الجديد');
  need(!R.materials.includes(b)&&!['raw','add','adj'].some(k=>(DB.txn[k]||[]).some(r=>r.item===b)),'الاسم ده مستخدم قبل كده');
  const mv=o=>{if(o&&Object.prototype.hasOwnProperty.call(o,a)){o[b]=o[a];delete o[a]}};
- R.materials[R.materials.indexOf(a)]=b;R.recipes.forEach(r=>mv(r.q));[R.open,...(R.closes||[])].forEach(o=>{mv(o.mat);mv(o.sep)});mv(R.waste);if(R.sepItems)R.sepItems=R.sepItems.map(x=>x===a?b:x);mv(DB.extra.mins);mv((DB.extra.costs||{}).price);
+ R.materials[R.materials.indexOf(a)]=b;R.recipes.forEach(r=>mv(r.q));[R.open,...(R.closes||[])].forEach(o=>{mv(o.mat);mv(o.sep)});mv(R.waste);mv((R.oprice||{}).main);mv((R.oprice||{}).sep);if(R.sepItems)R.sepItems=R.sepItems.map(x=>x===a?b:x);mv(DB.extra.mins);mv((DB.extra.costs||{}).price);
  for(const k of ['raw','add','adj'])for(const r of DB.txn[k]||[])if(r.item===a)r.item=b;
  for(const k of ['rawItems','addItems'])if(DB.lists[k])DB.lists[k]=DB.lists[k].map(x=>x===a?b:x);for(const k in DB.lists.addDict||{})if(DB.lists.addDict[k]===a)DB.lists.addDict[k]=b;
  log(u,'تعديل اسم خامة',a+' ← '+b)}
@@ -1212,6 +1272,75 @@ function daySettings(X){$('.dpanel')?.remove();const {apply,resetMarks}=X,J=x=>J
  draw()}
 addEventListener('hashchange',()=>$('.dpanel')?.remove());
 document.addEventListener('click',e=>{if(e.target.closest('[data-t]')&&e.target.closest('#app>header'))$('.dpanel')?.remove()});
+/* تقييم المخزون بطريقة Reverse FIFO: رصيد آخر المدة بيتسعر من أحدث وارد للأقدم.
+   حساب بس: مابيعدلش أى حركة أصلية. البلاستيك ليه نظام تانى ومش داخل. تصميم وتطوير | وائل جمال رفاعي */
+const NOVAL=['البلاستيك'];
+const R6=v=>Math.round(v*1e6)/1e6;
+/* layers مرتبة من الأحدث للأقدم. الحركة اللى من غير سعر بتتجاهل فى التسعير بس */
+function rfifo(layers,bal){const used=[];let q=0,v=0,skipped=0;
+ for(const l of layers){if(bal-q<=1e-6)break;if(!(l.price>0)){skipped=R6(skipped+l.qty);continue}
+  const take=Math.min(l.qty,R6(bal-q));if(take<=0)continue;used.push({...l,take,value:R2(take*l.price)});q=R6(q+take);v+=take*l.price}
+ return {used,qty:R3(q),value:R2(v),avg:q?v/q:0,short:R3(Math.max(0,bal-q)),skipped:R3(skipped)}}
+const byNewest=(a,b)=>b.date.localeCompare(a.date)||b.seq-a.seq;
+/* طبقات التسعير لصنف فى مخزن لحد تاريخ معين */
+function priceLayers(item,store,to){const R=DB.recipes,first=R.open.date,L=[],ok=r=>!r.deleted&&r.item===item&&r.date>=first&&r.date<=to;
+ const unit=r=>{const q=+r.qty||0,p=+r.price||0;return q>0&&p>0?(R2(q*p)+(+r.vat||0))/q:0};
+ for(const k of store==='sep'?['add']:['raw','add'])for(const r of DB.txn[k]){if(!ok(r)||!(+r.qty>0))continue;if((r.store==='منفصل')!==(store==='sep'))continue;
+  L.push({date:r.date,seq:r.id,qty:+r.qty,price:unit(r),vat:+r.vat||0,company:r.company,inv:r.inv||'',type:k==='raw'?'وارد خامات':'وارد إضافات'})}
+ for(const r of DB.txn.adj||[]){if(!ok(r))continue;
+  if(store==='main'&&r.type==='xfer'&&r.qty>0)L.push({date:r.date,seq:r.id,qty:+r.qty,price:xferPrice(item,r),vat:0,company:'المخزن المنفصل',inv:'',type:'تحويل'});
+  /* التسوية الموجبة مش شراء: تدخل التسعير بس لو ليها تكلفة مكتوبة */
+  if(r.type===(store==='sep'?'adjsep':'adj')&&r.qty>0)L.push({date:r.date,seq:r.id,qty:+r.qty,price:+r.cost||0,vat:0,company:r.note||'',inv:'',type:'تسوية'})}
+ const o=+((store==='sep'?R.open.sep:R.open.mat)||{})[item]||0;
+ if(o>0&&first<=to)L.push({date:first,seq:0,qty:o,price:+(((R.oprice||{})[store]||{})[item])||0,vat:0,company:'رصيد أول المدة',inv:'',type:'أول المدة'});
+ return L.sort(byNewest)}
+/* تكلفة التحويل = متوسط المخزن المنفصل قبل التحويل مباشرة، مش شراء جديد */
+function xferPrice(item,t){const R=DB.recipes,O=openFor(t.date);let b=+(O.sep||{})[item]||0;
+ for(const e of sepEvents(O.date)){if(e.item!==item||e.date>t.date)continue;if(e.date<t.date||e.k==='inc')b+=e.q}
+ return rfifo(priceLayers(item,'sep',t.date),R3(Math.max(b,+t.qty))).avg}
+function stockBalances(store,to){if(store==='sep')return Object.fromEntries(sepBal(to,to).map(r=>[r.name,r.bal]));
+ return Object.fromEntries(period({from:to,to}).mat.map(r=>[r.name,R3(r.open+r.inc-r.use)]))}
+/* تقييم مخزن كامل فى تاريخ */
+function stockValue(store,to){need(DB.recipes,'بيانات التركيبات غير موجودة');need(to>=DB.recipes.open.date,'التاريخ قبل أرصدة أول المدة ('+DB.recipes.open.date+')');
+ const bal=stockBalances(store,to),names=[...new Set([...(store==='sep'?[]:DB.recipes.materials),...Object.keys(bal)])].filter(n=>!NOVAL.includes(n));
+ return names.map(name=>{const b=bal[name]||0,L=priceLayers(name,store,to),r=rfifo(L,b),src=DB.txn.raw.some(x=>!x.deleted&&x.item===name)?'خامات':DB.txn.add.some(x=>!x.deleted&&x.item===name)?'إضافات':'—';
+  return {name,store,src,bal:b,...r,count:r.used.length,last:r.used[0]||null,dates:r.used.slice().reverse().map(u=>'('+(+u.date.slice(5,7))+'/'+(+u.date.slice(8))+')').join(' - '),
+   open:+((store==='sep'?DB.recipes.open.sep:DB.recipes.open.mat)||{})[name]||0,oprice:+(((DB.recipes.oprice||{})[store]||{})[name])||0}})}
+/* سعر الخامة لحساب التكلفة: متوسط رصيد آخر المدة، ولو مفيش رصيد: أحدث سعر شراء */
+function costPrices(to){const out={},old=avgPrices(to);if(!DB.recipes)return old;
+ let rows=[];if(to>=DB.recipes.open.date)rows=stockValue('main',to);const by=Object.fromEntries(rows.map(r=>[r.name,r]));
+ for(const n of new Set([...DB.recipes.materials,...Object.keys(old)])){if(NOVAL.includes(n)){if(old[n])out[n]=old[n];continue}
+  const r=by[n];if(r&&r.avg){out[n]=R2(r.avg);continue}
+  const last=priceLayers(n,'main',to).find(l=>l.price>0);if(last)out[n]=R2(last.price);else if(to<DB.recipes.open.date&&old[n])out[n]=old[n]}
+ return out}
+XOPS.x_stockval=p=>{const to=dayv(p.to);return {to,from:DB.recipes?DB.recipes.open.date:'',rows:stockValue('main',to).map(r=>({...r,used:r.used}))}};
+XOPS.save_oprice=(p,u)=>{need(!M.user||!M.user.role||M.user.role==='admin','أسعار أول المدة للمدير');need(DB.recipes,'بيانات التركيبات غير موجودة');
+ const o={...DB.recipes.oprice},main={...o.main};for(const [k,v] of Object.entries(p.prices||{})){const n=num6(v);need(n>=0,'السعر مايكونش سالب: '+k);if(n)main[k]=n;else delete main[k]}
+ DB.recipes.oprice={...o,main};log(u,'تعديل أسعار أول المدة','')};
+
+window.stockVal=async function(el){let to=window.svTo||today(),q='',shortOnly=false;
+ const d=await api('x_stockval',{to}),admin=isAdmin(),m2=v=>v?(+v).toLocaleString('en-US',{maximumFractionDigits:2}):'';
+ const hd=['الصنف','المصدر','رصيد آخر المدة','متوسط السعر','الكمية المسعرة','العجز','قيمة الرصيد المسعر','أحدث تاريخ','أحدث سعر','عدد الحركات','تواريخ الحركات','سعر أول المدة'];
+ el.innerHTML=head('تقييم المخزون (الرئيسى)')+`<div class="bar">حتى تاريخ <input type="date" id="vto" value="${d.to}" min="${d.from}"><input id="vq" placeholder="بحث بالصنف"><label><input type="checkbox" id="vs" style="width:auto"> العجز فقط</label><button id="vre">إعادة الحساب</button><button id="xl">Excel</button>${admin?'<button id="vop" class="p">حفظ أسعار أول المدة</button>':''}</div>
+ <div id="vsum"></div><div class="box list sval"><table><thead><tr>${hd.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody></tbody><tfoot></tfoot></table></div>
+ <p class="noprint">التسعير من أحدث وارد للأقدم. البونص والحركات من غير سعر مش داخلة فى المتوسط بس داخلة فى الرصيد. الوارد الخاضع للضريبة: (القيمة + الضريبة) ÷ الكمية، وخصم 1% مش بيقلل التكلفة. اضغط اسم الصنف لتشوف الفواتير المستخدمة. البلاستيك ليه حساب لوحده.</p>`;
+ const typed={};
+ const draw=()=>{const rows=d.rows.filter(r=>(!q||r.name.includes(q))&&(!shortOnly||r.short>0)),short=rows.filter(r=>r.short>0),total=sumBy(rows,r=>r.value);
+  $('#vsum',el).innerHTML=short.length?`<p class="warn">⚠ ${short.length} صنف فيه عجز فى التسعير، يعنى الإجمالى <b>قيمة جزئية</b> مش القيمة النهائية للمخزون.</p>`:'';
+  $('tbody',el).innerHTML=rows.map(r=>`<tr data-n="${esc(r.name)}"${r.short>0?' class="vshort"':''}><td><a href="#" class="vd">${esc(r.name)}</a></td><td>${r.src}</td><td>${fmt(r.bal)||'0'}</td><td>${m2(r.avg)}</td><td>${fmt(r.qty)}</td><td>${r.short?fmt(r.short):''}</td><td>${m2(r.value)}</td><td>${r.last?dateStr(r.last.date,dateCfg('stockVal')):''}</td><td>${r.last?m2(r.last.price):''}</td><td>${r.count||''}</td><td><bdi dir="ltr">${r.dates}</bdi></td><td>${admin&&r.open>0?`<input data-op="${esc(r.name)}" inputmode="decimal" value="${typed[r.name]??(r.oprice||'')}" title="رصيد أول المدة ${fmt(r.open)} طن" style="width:100px">`:m2(r.oprice)}</td></tr>`).join('');
+  $('tfoot',el).innerHTML=`<tr style="font-weight:700"><td>الإجمالى${short.length?' (جزئى)':''}</td><td></td><td></td><td></td><td></td><td></td><td>${m2(total)}</td><td></td><td></td><td></td><td></td><td></td></tr>`};
+ draw();
+ $('#vto',el).onchange=e=>{if(!e.target.value)return;if(e.target.value<d.from){e.target.value=d.to;return msg('أقدم تاريخ للتقييم هو '+dateStr(d.from,dateCfg('stockVal')),1)}window.svTo=e.target.value;dirty=false;show('stockVal')};
+ $('#vq',el).oninput=e=>{e.stopPropagation();q=e.target.value.trim();draw()};$('#vs',el).onchange=e=>{e.stopPropagation();shortOnly=e.target.checked;draw()};
+ el.oninput=e=>{if(e.target.dataset.op!==undefined){typed[e.target.dataset.op]=e.target.value;dirty=true}};
+ $('#vre',el).onclick=async()=>{if(dirty&&!await ask('فيه أسعار لم تحفظ. تسيبها؟'))return;dirty=false;await load();await show('stockVal');msg('اتحسب من جديد')};
+ if(admin)$('#vop',el).onclick=async()=>{if(!Object.keys(typed).length)return msg('مفيش تعديل');await api('save_oprice',{prices:typed});dirty=false;await show('stockVal');msg('تم حفظ أسعار أول المدة')};
+ $('#xl',el).onclick=()=>exportRows('تقييم المخزون '+d.to,[hd,...d.rows.map(r=>[r.name,r.src,r.bal,R2(r.avg)||'',r.qty,r.short||'',r.value,r.last?r.last.date:'',r.last?R2(r.last.price):'',r.count,r.dates,r.oprice||'']),['الإجمالى'+(d.rows.some(r=>r.short)?' (جزئى)':''),'','','','','',R2(sumBy(d.rows,r=>r.value))]]);
+ $('tbody',el).onclick=e=>{const a=e.target.closest('a.vd');if(!a)return;e.preventDefault();stockDetail(d.rows.find(r=>r.name===a.textContent),d.to,m2)}};
+function stockDetail(r,to,m2){const w=document.createElement('div');w.className='ask';
+ w.innerHTML=`<div class="card vcard"><b>${esc(r.name)} — المخزن الرئيسى حتى ${dateStr(to,dateCfg('stockVal'))}</b><p>الرصيد ${fmt(r.bal)||'0'} طن · المسعر ${fmt(r.qty)||'0'} · المتوسط ${m2(r.avg)||'—'} · القيمة ${m2(r.value)||'0'}${r.short?` · <span class="warn">العجز ${fmt(r.short)} طن</span>`:''}${r.skipped?` · اتجاهل ${fmt(r.skipped)} طن من غير سعر`:''}</p>
+ <div class="box list"><table><tr>${['التاريخ','النوع','المورد','الكمية الأصلية','المستخدمة','سعر الوحدة','ضريبة الفاتورة','القيمة'].map(h=>`<th>${h}</th>`).join('')}</tr>${r.used.map(u=>`<tr><td>${dateStr(u.date,dateCfg('stockVal'))}</td><td>${u.type}</td><td>${esc(u.company)}${u.inv?' ('+esc(u.inv)+')':''}</td><td>${fmt(u.qty)}</td><td>${fmt(u.take)}</td><td>${m2(u.price)}</td><td>${m2(u.vat)}</td><td>${m2(u.value)}</td></tr>`).join('')||'<tr><td colspan="8">مفيش وارد مسعر</td></tr>'}</table></div><button class="p">إغلاق</button></div>`;
+ document.body.append(w);w.querySelector('button').onclick=()=>w.remove();w.onclick=e=>{if(e.target===w)w.remove()}}
 </script>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>برنامج مبيعات العلف</title><meta name="claude:search" content="برنامج مبيعات علف بواجهة عربية: يومية المبيعات حسب العملاء والأصناف، مبيعات السايب، العملاء، التقارير ولوحة التحكم. تعمل على الكمبيوتر والموبايل."><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700&family=Readex+Pro:wght@400;700&family=Tajawal:wght@400;700&display=swap" rel="stylesheet">
 <style>
@@ -1296,13 +1425,13 @@ const canEdit=()=>M.user.role!='view', isAdmin=()=>M.user.role=='admin';
 async function load(){M=await api('meta');const s=M.settings;document.documentElement.style.setProperty('--c',s.color);document.documentElement.style.setProperty('--f',s.font);applyUI();document.title=s.title;
  $('#cust').innerHTML=M.customers.filter(c=>c.active).map(c=>`<option value="${esc(c.name)}">`).join('')}
 async function show(t){const [bs,si]=String(t).split('~');if(si!==undefined){curSec[bs]=+si;if(bs===tab&&SUBS[bs]&&$('main')&&!$('main .rs')){applySec();markNav();impBar();return}}t=bs;if(dirty&&!await ask('فيه تعديلات لم تحفظ. تسيبها؟'))return;dirty=false;tab=t;RC=await api('report_cfg');await loadUI();const s=M.settings;
- const tabs={homeScreen:'الرئيسية',day:'اليومية',loose:'السايب',rawScreen:'خامات',addScreen:'إضافات',expScreen:'مصروفات',cashScreen:'نقدية',moveScreen:'حركة',movesScreen:'المخزن المنفصل والتسويات',dailyRep:'تقرير الحركة اليومية',addRep:'تقرير حركة الإضافات',...(isAdmin()?{yearScreen:'الإقفال السنوى'}:{}),planScreen:'الخطة',prodReport:'تقرير الإنتاج',recipeScreen:'التركيبات',...(isAdmin()?{prodsScreen:'المنتجات'}:{}),drawScreen:'المسحوبات',invScreen:'دفترة',totalScreen:'إجمالى المبيعات',priceScreen:'الأسعار',fuelScreen:'السولار',closeScreen:'إقفال الشهر',archiveScreen:'الأرشيف',guideScreen:'الدليل',customers:'العملاء',reports:'التقارير',...(isAdmin()?{costScreen:'التكلفة والربح',payScreen:'المرتبات',reportScreen:'شكل التقارير',uiScreen:'إعدادات المظهر',customScreen:'التحكم',settings:'لوحة التحكم'}:{})};
+ const tabs={homeScreen:'الرئيسية',day:'اليومية',loose:'السايب',rawScreen:'خامات',addScreen:'إضافات',expScreen:'مصروفات',cashScreen:'نقدية',moveScreen:'حركة',movesScreen:'المخزن المنفصل والتسويات',stockVal:'تقييم المخزون',dailyRep:'تقرير الحركة اليومية',addRep:'تقرير حركة الإضافات',...(isAdmin()?{yearScreen:'الإقفال السنوى'}:{}),planScreen:'الخطة',prodReport:'تقرير الإنتاج',recipeScreen:'التركيبات',...(isAdmin()?{prodsScreen:'المنتجات'}:{}),drawScreen:'المسحوبات',invScreen:'دفترة',totalScreen:'إجمالى المبيعات',priceScreen:'الأسعار',fuelScreen:'السولار',closeScreen:'إقفال الشهر',archiveScreen:'الأرشيف',guideScreen:'الدليل',customers:'العملاء',reports:'التقارير',...(isAdmin()?{costScreen:'التكلفة والربح',payScreen:'المرتبات',reportScreen:'شكل التقارير',uiScreen:'إعدادات المظهر',customScreen:'التحكم',settings:'لوحة التحكم'}:{})};
  $('#app').innerHTML=shell(tabs,t,s);
  $$('header [data-t]').forEach(b=>b.onclick=()=>show(b.dataset.t));
  
  watchSec();
  impBar();
- await ({prodsScreen,day,loose,customers,reports,settings,rawScreen,addScreen,expScreen,cashScreen,moveScreen,planScreen,prodReport,recipeScreen,drawScreen,invScreen,totalScreen,priceScreen,fuelScreen,homeScreen,closeScreen,costScreen,payScreen,archiveScreen,customScreen,guideScreen,reportScreen,uiScreen,dailyRep:window.dailyRep,addRep:window.addRep,movesScreen:window.movesScreen,yearScreen:window.yearScreen})[t]($('main'));applySec()}
+ await ({prodsScreen,day,loose,customers,reports,settings,rawScreen,addScreen,expScreen,cashScreen,moveScreen,planScreen,prodReport,recipeScreen,drawScreen,invScreen,totalScreen,priceScreen,fuelScreen,homeScreen,closeScreen,costScreen,payScreen,archiveScreen,customScreen,guideScreen,reportScreen,uiScreen,dailyRep:window.dailyRep,addRep:window.addRep,movesScreen:window.movesScreen,stockVal:window.stockVal,yearScreen:window.yearScreen})[t]($('main'));applySec()}
 
 /* ===== ملف Excel ===== */
 const CRC=Array.from({length:256},(_,n)=>{for(let k=0;k<8;k++)n=n&1?0xEDB88320^(n>>>1):n>>>1;return n>>>0});
@@ -1457,7 +1586,7 @@ function toDocs(){const o={'app/config':{items:DB.items,customers:DB.customers,h
  for(const k in DB.txn)for(const r of DB.txn[k]){const p='txn/'+k+'-'+r.date.slice(0,7);(o[p]||(o[p]={rows:[]})).rows.push(r)}
  for(const l of DB.lines)(o['days/'+l.date]||(o['days/'+l.date]={lines:[]})).lines.push(l);return o}
 
-const READ=['meta','day','loose','report','admin','download','txn','period','prod','sales','home','close_info','cost','pay','table','year','report_cfg','ui','plan_view','plan_day','x_year','x_daily','x_adds','x_studio','x_sep','x_sepcfg'];
+const READ=['meta','day','loose','report','admin','download','txn','period','prod','sales','home','close_info','cost','pay','table','year','report_cfg','ui','plan_view','plan_day','x_year','x_daily','x_adds','x_studio','x_sep','x_sepcfg','x_stockval'];
 let queue=Promise.resolve();
 function api(n,p={}){const run=queue.then(()=>call(n,p));queue=run.catch(()=>{});return run.catch(e=>{msg(e instanceof Fail?e.message:'تعذر الحفظ، تأكد من الإنترنت وجرب تانى'+(e&&e.code?' ('+e.code+')':''),1);throw e})}
 async function call(n,p){
@@ -1699,7 +1828,7 @@ function delMat(p,u){need(M.user.role==='admin','الحذف للمدير فقط'
  const why=[],regs=R.recipes.filter(r=>+r.q[n]).map(r=>r.reg);if(regs.length)why.push('مستخدمة فى تركيبة '+regs.join('، '));
  if(['raw','add'].some(k=>DB.txn[k].some(r=>!r.deleted&&r.item===n)))why.push('ليها وارد مسجل');if(O.some(o=>+((o.mat||{})[n])))why.push('ليها رصيد أول المدة أو رصيد مرحل');
  need(!why.length,'ماينفعش تتحذف: '+why.join('، '));R.materials.splice(R.materials.indexOf(n),1);R.recipes.forEach(r=>delete r.q[n]);O.forEach(o=>{if(o.mat)delete o.mat[n]});
- if(DB.extra.mins)delete DB.extra.mins[n];if((DB.extra.costs||{}).price)delete DB.extra.costs.price[n];log(u,'حذف خامة',n)}
+ if(DB.extra.mins)delete DB.extra.mins[n];if((R.oprice||{}).main)delete R.oprice.main[n];if((DB.extra.costs||{}).price)delete DB.extra.costs.price[n];log(u,'حذف خامة',n)}
 function saveMat(p,u){const n=String(p.name||'').trim().replace(/\s+/g,' ');need(n,'اكتب اسم الخامة');need(!DB.recipes.materials.includes(n),'الخامة موجودة قبل كده');DB.recipes.materials.push(n);log(u,'إضافة خامة',n)}
 function saveRecipe(p,u){const reg=Number(num(p.reg));need(reg,'اكتب رقم التسجيل');need(item(p.product),'اختار المنتج');
  const old=DB.recipes.recipes.find(x=>x.reg===reg);need(!p.isNew||!old,'رقم التسجيل ده موجود قبل كده، اكتب رقم جديد');
@@ -1979,7 +2108,7 @@ function avgPrices(to){const s={};const add=(m,q,v)=>{if(q>0&&v>0){const o=s[m]|
  for(const k of ['raw','add'])for(const r of DB.txn[k])if(r.date<=to)add(r.item,+r.qty||0,(+r.qty||0)*(+r.price||0));
  for(const r of DB.txn.exp)if(r.date<=to){const t=+plasticTons(r)||0;add('البلاستيك',t,+r.value||0)}
  return Object.fromEntries(Object.entries(s).map(([m,o])=>[m,R2(o.v/o.q)]))}
-function costData(p){const m=p.month,to=monthEnd(m),R=DB.recipes,C=DB.extra.costs||{},auto=avgPrices(to),over=C.price||{},extra=C.extra||[{name:'عمالة',value:0},{name:'كهربا',value:0},{name:'نقل',value:0},{name:'أخرى',value:0}];
+function costData(p){const m=p.month,to=monthEnd(m),R=DB.recipes,C=DB.extra.costs||{},auto=costPrices(to),over=C.price||{},extra=C.extra||[{name:'عمالة',value:0},{name:'كهربا',value:0},{name:'نقل',value:0},{name:'أخرى',value:0}];
  const sold={};for(const l of saleLines(m+'-01',to))for(const [id,x] of Object.entries(l.q)){const o=sold[id]||(sold[id]={q:0,v:0});o.q+=x.qty;o.v+=x.qty*x.price}
  const list=pricesFor(to),waste=R.waste||{},missing=new Set(),used=new Set();
  const rows=feedItems().map(i=>{const reg=(p.regs||{})[i.id]||R.regDefault[i.id],rc=R.recipes.find(x=>x.reg==reg);let mat=0;
@@ -2026,7 +2155,7 @@ async function costScreen(el){const m=theMonth(),d=await api('cost',{month:m,reg
  tbl(hd,d.rows.map(r=>`<tr><td>${esc(r.name)}</td><td><select data-rg="${r.id}">${R.recipes.filter(x=>x.product==r.id).map(x=>`<option${x.reg==r.reg?' selected':''}>${x.reg}</option>`).join('')}</select></td>${[r.mat,r.other,r.cost,r.sale].map(cell).join('')}${td(r.profit,1)}${cell(r.qty)}${td(r.total,1)}</tr>`).join('')+`<tr style="font-weight:700"><td colspan="8">إجمالى ربح الشهر</td>${td(tot,1)}</tr>`)+
  `<p>الربح هنا = سعر البيع ناقص الخامات ومصاريف الطن اللى تحت. المصروفات العامة والمرتبات مش داخلة إلا لو ضفتها كمصاريف طن.</p>
  <h3>مصاريف تتحمل على الطن (جنيه)</h3><div class="box" style="padding:10px" id="xs">${d.extra.map(e=>`<div class="bar xr"><input data-n value="${esc(e.name)}"><input data-v inputmode="decimal" value="${e.value||''}"></div>`).join('')}<div class="bar xr"><input data-n placeholder="بند جديد"><input data-v placeholder="المبلغ للطن"></div></div>
- <h3>أسعار الخامات للطن</h3>${tbl(['الخامة','متوسط الشراء','سعر يدوى (بيحل محل المتوسط)'],d.used.map(n=>`<tr><td>${esc(n)}</td>${cell(d.auto[n])}<td><input data-pr="${esc(n)}" inputmode="decimal" value="${d.over[n]||''}" style="width:110px"></td></tr>`).join(''))}<div class="bar"><button id="sc" class="p">حفظ الأسعار والمصاريف</button></div>`;
+ <h3>أسعار الخامات للطن</h3>${tbl(['الخامة','متوسط الرصيد (الأحدث أولا)','سعر يدوى (بيحل محل المتوسط)'],d.used.map(n=>`<tr><td>${esc(n)}</td>${cell(d.auto[n])}<td><input data-pr="${esc(n)}" inputmode="decimal" value="${d.over[n]||''}" style="width:110px"></td></tr>`).join(''))}<div class="bar"><button id="sc" class="p">حفظ الأسعار والمصاريف</button></div>`;
  onMonth(el,costScreen);$$('[data-rg]',el).forEach(s=>s.onchange=()=>{regSel[s.dataset.rg]=s.value;costScreen(el)});
  $('#sc',el).onclick=async()=>{const price={...d.over};$$('[data-pr]',el).forEach(i=>price[i.dataset.pr]=i.value);await api('save_costs',{price,extra:$$('.xr',el).map(x=>({name:$('[data-n]',x).value,value:$('[data-v]',x).value}))});msg('تم الحفظ');costScreen(el)};
  $('#xl',el).onclick=()=>exportRows('التكلفة والربح '+m,[hd,...d.rows.map(r=>[r.name,r.reg,r.mat,r.other,r.cost,r.sale,r.profit,r.qty,r.total]),['إجمالى ربح الشهر','','','','','','','',tot]])}
@@ -2257,7 +2386,7 @@ const ICO={home:'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10',day:'M4 5h16v16H4zM4 10h16
 const svg=n=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICO[n]}"/></svg>`;
 const GROUPS=['','المبيعات','المصنع','الحسابات','التقارير','النظام'];
 const NAV={homeScreen:[0,'home'],day:[1,'day'],loose:[1,'truck'],customers:[1,'users'],drawScreen:[1,'list'],invScreen:[1,'file'],totalScreen:[1,'chart'],priceScreen:[1,'tag'],
- rawScreen:[2,'box'],prodsScreen:[6,'tag'],addScreen:[2,'plus'],recipeScreen:[2,'flask'],moveScreen:[2,'move'],movesScreen:[2,'move'],dailyRep:[4,'print'],addRep:[4,'chart'],yearScreen:[3,'lock'],planScreen:[2,'list'],prodReport:[2,'chart'],
+ rawScreen:[2,'box'],prodsScreen:[6,'tag'],addScreen:[2,'plus'],recipeScreen:[2,'flask'],moveScreen:[2,'move'],movesScreen:[2,'move'],stockVal:[2,'box'],dailyRep:[4,'print'],addRep:[4,'chart'],yearScreen:[3,'lock'],planScreen:[2,'list'],prodReport:[2,'chart'],
  expScreen:[3,'wallet'],cashScreen:[3,'cash'],fuelScreen:[3,'fuel'],costScreen:[3,'chart'],payScreen:[3,'users'],closeScreen:[3,'lock'],
  reports:[4,'chart'],customScreen:[4,'list'],archiveScreen:[4,'book'],reportScreen:[4,'print'],uiScreen:[5,'brush'],settings:[5,'gear'],guideScreen:[5,'book']};
 const KEEP=['homeScreen~0','uiScreen','settings~0'];

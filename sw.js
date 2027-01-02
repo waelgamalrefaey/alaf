@@ -1,4 +1,4 @@
-const V='alaf-2.8-40fb41',SHELL=['./','index.html','manifest.webmanifest','icon-192.png','icon-512.png'];
+const V='alaf-3.0-d36f42',SHELL=['./','index.html','manifest.webmanifest','icon-192.png','icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(V).then(c=>c.addAll(SHELL.map(u=>new Request(u,{cache:'reload'}))))));
 self.addEventListener('message',e=>{if(e.data==='skip')self.skipWaiting()});
 /* التحديث لا يلمس IndexedDB: العمليات المنتظرة تفضل */
